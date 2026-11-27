@@ -128,7 +128,7 @@ def test_generate_and_correct_with_model_bubbles(tmp_path, monkeypatch):
     exam_dir = tmp_path / "exam"
     # A one-letter title like "T" can pass for a fiducial cross when the scan is re-aligned.
     generate_exams.generate_exams(questions, str(exam_dir), num_models=3, exam_title="Examen parcial",
-                                  exam_course="Señales", exam_date="2026-11-27", lang="es",
+                                  exam_course="Signals", exam_date="2026-11-27", lang="en",
                                   model_bubbles=True, generate_references=True)
     if not (exam_dir / "reference_scans").exists():
         pytest.skip("poppler is needed to render the reference scans")
