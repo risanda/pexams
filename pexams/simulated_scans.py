@@ -44,9 +44,21 @@ def _box_px(box):
             int(box.bottom_right[0] * PX_PER_MM), int(box.bottom_right[1] * PX_PER_MM))
 
 
-def generate_reference_scan(original_pdf_path: str, questions: List[PexamQuestion], output_dir: str, model_num: int):
+def _fill_box(warped_sheet, box) -> None:
+    tl_x, tl_y, br_x, br_y = _box_px(box)
+    cv2.rectangle(warped_sheet, (tl_x + 2, tl_y + 2), (br_x - 2, br_y - 2), (10, 10, 10), -1)
+
+
+def _mark_model(warped_sheet, layout_data, model) -> None:
+    """Fill the box of ``model`` on a sheet with model boxes (``--model-bubbles``)."""
+    if layout_data.model_boxes and int(model) in layout_data.model_boxes:
+        _fill_box(warped_sheet, layout_data.model_boxes[int(model)])
+
+
+def generate_reference_scan(original_pdf_path: str, questions: List[PexamQuestion], output_dir: str, model_num: int,
+                            model_choices: int = 0):
     """Save ``reference_scans/reference_scan_model_<n>.png``: the answer sheet with the correct
-    option of every question filled in."""
+    option of every question filled in (and its model box, if the sheet has model boxes)."""
     ref_output_dir = os.path.join(output_dir, "reference_scans")
     os.makedirs(ref_output_dir, exist_ok=True)
     warped_sheet = _warped_answer_sheet(original_pdf_path, "reference scan")
@@ -54,12 +66,12 @@ def generate_reference_scan(original_pdf_path: str, questions: List[PexamQuestio
         return
 
     questions = [q for q in questions if q.is_multiple_choice]
-    layout_data = layout.get_answer_sheet_layout(questions)
+    layout_data = layout.get_answer_sheet_layout(questions, model_choices=model_choices)
+    _mark_model(warped_sheet, layout_data, model_num)
     for q in questions:
         correct_idx = q.correct_answer_index
         if q.id in layout_data.answer_boxes and correct_idx is not None and correct_idx in layout_data.answer_boxes[q.id]:
-            tl_x, tl_y, br_x, br_y = _box_px(layout_data.answer_boxes[q.id][correct_idx])
-            cv2.rectangle(warped_sheet, (tl_x + 2, tl_y + 2), (br_x - 2, br_y - 2), (10, 10, 10), -1)
+            _fill_box(warped_sheet, layout_data.answer_boxes[q.id][correct_idx])
 
     output_path = os.path.join(ref_output_dir, f"reference_scan_model_{model_num}.png")
     cv2.imwrite(output_path, warped_sheet)
@@ -116,9 +128,10 @@ def _add_to_manifest(manifest_path: str, filename: str, student_id: str, model_n
 
 
 def generate_simulated_scan(original_pdf_path: str, questions: List[PexamQuestion], output_dir: str,
-                            model_num: Union[int, str]):
+                            model_num: Union[int, str], model_choices: int = 0, model_mark: Optional[int] = None):
     """Save ``simulated_scans/simulated_scan_model_<n>.png``: the answer sheet, aligned as a
-    corrected scan, with a fake name, ID, signature and answers."""
+    corrected scan, with a fake name, ID, signature and answers. On a sheet with model boxes
+    (``model_choices``), the box of ``model_mark`` is filled too."""
     from faker import Faker
 
     fake = Faker()
@@ -128,7 +141,10 @@ def generate_simulated_scan(original_pdf_path: str, questions: List[PexamQuestio
     if warped_sheet is None:
         return
 
-    layout_data = layout.get_answer_sheet_layout([q for q in questions if q.is_multiple_choice])
+    layout_data = layout.get_answer_sheet_layout([q for q in questions if q.is_multiple_choice],
+                                                 model_choices=model_choices)
+    if model_mark is not None:
+        _mark_model(warped_sheet, layout_data, model_mark)
     name = fake.name()
     fake_id = "".join(random.choices("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=8))
     _draw_fake_student(warped_sheet, layout_data, name, fake_id)

@@ -51,12 +51,14 @@ def _box_png(warped_image, box, px_per_mm, padding=BOX_PADDING_PX) -> Optional[b
     return png.tobytes() if ok else None
 
 
-def read_header_llm(warped_image, model_layout, student_layout, px_per_mm, llm, page_number=None) -> Optional[dict]:
-    """Read the model, student-ID and name boxes with a vision LLM in one call."""
+def read_header_llm(warped_image, model_layout, student_layout, px_per_mm, llm, page_number=None,
+                    with_model: bool = True) -> Optional[dict]:
+    """Read the model, student-ID and name boxes with a vision LLM in one call (without the model
+    box if ``with_model`` is False: on a sheet with model boxes the model is a marked box)."""
     from pexams.llm import parse_json_response
 
     crops = [
-        ("model box", _box_png(warped_image, model_layout.model_id_box, px_per_mm)),
+        ("model box", _box_png(warped_image, model_layout.model_id_box, px_per_mm) if with_model else None),
         ("student ID box", _box_png(warped_image, student_layout.student_id_box, px_per_mm)),
         ("student name box", _box_png(warped_image, student_layout.student_name_box, px_per_mm)),
     ]
@@ -184,12 +186,17 @@ class HeaderReader:
     def ready(self) -> bool:
         return self.llm is not None or self.trocr_ready()
 
-    def read_model_id(self, warped_sheet, header_layout, page_number) -> Tuple[str, Optional[dict]]:
+    def read_model_id(self, warped_sheet, header_layout, page_number,
+                      read_model_box: bool = True) -> Tuple[str, Optional[dict]]:
         """The model read from the sheet, and the LLM's reading of the whole header (None with TrOCR).
-        The header boxes do not depend on the questions, so one LLM call reads all three."""
+        The header boxes do not depend on the questions, so one LLM call reads all three.
+        With ``read_model_box`` False (a sheet with model boxes) only the header is read."""
         header = None
         if self.llm is not None:
-            header = read_header_llm(warped_sheet, header_layout, header_layout, self.px_per_mm, self.llm, page_number)
+            header = read_header_llm(warped_sheet, header_layout, header_layout, self.px_per_mm, self.llm, page_number,
+                                     with_model=read_model_box)
+        if not read_model_box:
+            return "", header
         if header is not None:
             return re.sub(r"[^0-9A-Z]", "", header["model_id"].upper())[:1], header
         if self.trocr_ready():

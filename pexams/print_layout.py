@@ -10,14 +10,18 @@ PRINT_CONTENT_WIDTH_MM = 180  # A4 width (210mm) minus 15mm margins
 PRINT_CONTENT_HEIGHT_MM = 267  # A4 height (297mm) minus 15mm margins
 
 
-def wrap_pages_with_header_footer(page, header_text: str, footer_template: str) -> int:
+def wrap_pages_with_header_footer(page, header_text: str, footer_template: str, sheet_apart: bool = False) -> int:
     """Wraps each page container in an A4 sheet (15mm margins) with its own header and footer.
 
     ``footer_template`` is the footer text, with ``{page}`` and ``{pages}`` replaced by the page
     number and the number of pages, e.g. ``"Model 2 - Page {page} of {pages}"``.
+
+    With ``sheet_apart`` (an answer sheet without the model, ``--model-bubbles``) the answer sheet
+    and the blank page behind it get no footer, and the question pages are numbered on their own:
+    they are printed apart from the answer sheet.
     """
     return page.evaluate(
-        """([headerText, footerTemplate]) => {
+        """([headerText, footerTemplate, sheetApart]) => {
             const style = document.createElement('style');
             style.textContent = `
                 @page { size: A4; margin: 0; }
@@ -31,13 +35,17 @@ def wrap_pages_with_header_footer(page, header_text: str, footer_template: str) 
                                   overflow: hidden; text-overflow: ellipsis; }`;
             document.head.appendChild(style);
             const containers = Array.from(document.body.children).filter((el) => el.classList.contains('page-container'));
+            const apart = (el) => sheetApart && (el.classList.contains('answer-sheet-page') || el.classList.contains('answer-sheet-back'));
+            const numbered = containers.filter((el) => !apart(el));
             containers.forEach((container, index) => {
                 const sheet = document.createElement('div');
                 sheet.className = 'pexams-sheet' + (index === containers.length - 1 ? ' last' : '');
                 container.parentNode.insertBefore(sheet, container);
                 sheet.appendChild(container);
-                const footerText = footerTemplate.replaceAll('{page}', index + 1).replaceAll('{pages}', containers.length);
-                for (const [edge, text] of [['top', headerText], ['bottom', footerText]]) {
+                const footer = apart(container) ? null : footerTemplate
+                    .replaceAll('{page}', numbered.indexOf(container) + 1).replaceAll('{pages}', numbered.length);
+                for (const [edge, text] of [['top', headerText], ['bottom', footer]]) {
+                    if (text === null) continue;
                     const running = document.createElement('div');
                     running.className = 'pexams-running';
                     running.style[edge] = '6mm';
@@ -47,7 +55,7 @@ def wrap_pages_with_header_footer(page, header_text: str, footer_template: str) 
             });
             return containers.length;
         }""",
-        [header_text, footer_template],
+        [header_text, footer_template, sheet_apart],
     )
 
 

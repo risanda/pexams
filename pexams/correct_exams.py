@@ -73,7 +73,12 @@ def annotate_answer_sheet(warped_sheet, layout_data, model_id: str = "", student
         x = tl[0] + (br[0] - tl[0] - text_w) // 2 if centered else tl[0]
         cv2.putText(image, text, (x, br[1] + text_h + padding), cv2.FONT_HERSHEY_SIMPLEX, 1.5, blue, 3)
 
-    text_below(str(model_id or ""), *box(layout_data.model_id_box, blue), centered=True, padding=5)
+    if layout_data.model_boxes:
+        model_box = layout_data.model_boxes.get(int(model_id)) if str(model_id).isdigit() else None
+        if model_box is not None:
+            box(model_box, blue)
+    else:
+        text_below(str(model_id or ""), *box(layout_data.model_id_box, blue), centered=True, padding=5)
     text_below(student_name, *box(layout_data.student_name_box, blue), centered=False, padding=10)
     box(layout_data.student_signature_box, blue)
     text_below(id_text, *box(layout_data.student_id_box, blue), centered=True, padding=5)
@@ -101,10 +106,30 @@ def _publish_sheet(result: dict, scanned_pages_dir: str, name: str) -> None:
         shutil.copyfile(raw, os.path.join(scanned_pages_dir, RAW_SHEETS_DIR, f"{name}.png"))
 
 
+def _box_is_filled(thresh, coords, px_per_mm: float) -> bool:
+    """Whether a box of the layout is filled on the thresholded sheet.
+
+    Measure only the inside of the box: its printed border alone (or a border redrawn by hand
+    after correction fluid) fills ~20-30% of the whole box, too close to the threshold, while
+    the inside of an unmarked box stays near 0.
+    """
+    tl_x, tl_y = coords.top_left
+    br_x, br_y = coords.bottom_right
+    inset = BOX_INSET_MM
+    x_px, y_px = int((tl_x + inset) * px_per_mm), int((tl_y + inset) * px_per_mm)
+    x2_px, y2_px = int((br_x - inset) * px_per_mm), int((br_y - inset) * px_per_mm)
+    roi = thresh[y_px:y2_px, x_px:x2_px]
+    return roi.size > 0 and cv2.countNonZero(roi) > (roi.size * FILL_THRESHOLD)
+
+
+def _thresholded(warped_image):
+    gray = cv2.cvtColor(warped_image, cv2.COLOR_BGR2GRAY)
+    return cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)[1]
+
+
 def _analyze_and_score(warped_image, solutions: Dict[int, int], px_per_mm: float, questions: List[PexamQuestion]):
     """Analyzes the warped sheet to find marked answers and scores them."""
-    gray = cv2.cvtColor(warped_image, cv2.COLOR_BGR2GRAY)
-    thresh = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)[1]
+    thresh = _thresholded(warped_image)
 
     detected_answers = {}
     multiple_marks = {}
@@ -118,22 +143,8 @@ def _analyze_and_score(warped_image, solutions: Dict[int, int], px_per_mm: float
         if q_num not in layout_data.answer_boxes:
             continue
 
-        marked_options = []
-        for opt_idx, coords in sorted(layout_data.answer_boxes[q_num].items()):
-            tl_x, tl_y = coords.top_left
-            br_x, br_y = coords.bottom_right
-            # Measure only the inside of the box: its printed border alone (or a border redrawn
-            # by hand after correction fluid) fills ~20-30% of the whole box, too close to the
-            # threshold, while the inside of an unmarked box stays near 0.
-            inset = BOX_INSET_MM
-            x_px, y_px = int((tl_x + inset) * px_per_mm), int((tl_y + inset) * px_per_mm)
-            x2_px, y2_px = int((br_x - inset) * px_per_mm), int((br_y - inset) * px_per_mm)
-
-            roi = thresh[y_px:y2_px, x_px:x2_px]
-            if roi.size == 0:
-                continue
-            if cv2.countNonZero(roi) > (roi.size * FILL_THRESHOLD):
-                marked_options.append(opt_idx)
+        marked_options = [opt_idx for opt_idx, coords in sorted(layout_data.answer_boxes[q_num].items())
+                          if _box_is_filled(thresh, coords, px_per_mm)]
 
         # Two or more filled boxes (e.g. one crossed out instead of erased) are not resolved by
         # picking the darkest, which favours the crossed-out one: the question is left blank
@@ -160,6 +171,62 @@ _MULTIPLE_MARKS_PROMPT = (
 )
 
 
+def _row_png(warped_image, boxes: dict, px_per_mm, left_mm: float = 0, top_mm: float = 3) -> Optional[bytes]:
+    """PNG crop of a row of boxes, with ``left_mm`` more on the left (e.g. the question number)
+    and ``top_mm`` above; crossing strokes often overshoot the boxes."""
+    x0 = min(b.top_left[0] for b in boxes.values()) - left_mm
+    x1 = max(b.bottom_right[0] for b in boxes.values()) + 4
+    y0 = min(b.top_left[1] for b in boxes.values()) - top_mm
+    y1 = max(b.bottom_right[1] for b in boxes.values()) + 3
+    roi = warped_image[max(0, int(y0 * px_per_mm)):int(y1 * px_per_mm), max(0, int(x0 * px_per_mm)):int(x1 * px_per_mm)]
+    if roi.size == 0:
+        return None
+    ok, png = cv2.imencode(".png", roi)
+    return png.tobytes() if ok else None
+
+
+_MODEL_MARKS_PROMPT = (
+    "This is the exam-model row of a scanned answer sheet: boxes for the models {models} from left to "
+    "right, with their numbers above. More than one box looks filled. A student cancels a filled box by "
+    "crossing it out (an X or lines drawn over it) or with correction fluid. Which model did the student "
+    "finally mark? "
+    'Return only JSON: {{"model": "<one of the numbers, or empty if it cannot be decided>", "reason": "<short>"}}'
+)
+
+
+def _read_model_boxes(warped_image, layout_data, llm, px_per_mm, page_number=None) -> str:
+    """The model marked in the model boxes (``--model-bubbles``), or "" if none is, or several are
+    and the vision LLM cannot tell which is the final one (e.g. the other is crossed out)."""
+    thresh = _thresholded(warped_image)
+    marked = [model for model, box in sorted(layout_data.model_boxes.items())
+              if _box_is_filled(thresh, box, px_per_mm)]
+    if len(marked) == 1:
+        return str(marked[0])
+    if not marked:
+        logging.warning("Page %s: no model box is marked.", page_number)
+        return ""
+    png = _row_png(warped_image, layout_data.model_boxes, px_per_mm, top_mm=5) if llm is not None else None
+    if png is None:
+        logging.warning("Page %s: several model boxes are marked (%s).", page_number, ", ".join(map(str, marked)))
+        return ""
+    from pexams.llm import parse_json_response
+    try:
+        text, _ = llm.complete(
+            _MODEL_MARKS_PROMPT.format(models=", ".join(map(str, sorted(layout_data.model_boxes)))),
+            images=[(png, "image/png")], max_tokens=2000, json_output=True,
+            purpose="resolve_model_marks", context={"page": page_number},
+        )
+        model = str(parse_json_response(text).get("model", "") or "").strip()
+    except Exception as e:
+        logging.error("LLM could not resolve the marked model on page %s: %s", page_number, e)
+        model = ""
+    if model.isdigit() and int(model) in marked:
+        logging.info("Page %s: model boxes %s marked; the LLM chose %s.", page_number, "+".join(map(str, marked)), model)
+        return model
+    logging.warning("Page %s: several model boxes are marked (%s).", page_number, ", ".join(map(str, marked)))
+    return ""
+
+
 def _resolve_multiple_marks(warped_image, layout_data, q_num, options: List[int], llm, px_per_mm,
                             page_number=None) -> Optional[int]:
     """Ask the vision LLM which of several filled boxes is the final answer; None if unclear."""
@@ -168,19 +235,14 @@ def _resolve_multiple_marks(warped_image, layout_data, q_num, options: List[int]
     boxes = layout_data.answer_boxes.get(q_num) or {}
     if not boxes or llm is None:
         return None
-    x0 = min(b.top_left[0] for b in boxes.values()) - 8   # include the question number
-    x1 = max(b.bottom_right[0] for b in boxes.values()) + 4
-    y0 = min(b.top_left[1] for b in boxes.values()) - 3   # crossing strokes often overshoot the box
-    y1 = max(b.bottom_right[1] for b in boxes.values()) + 3
-    roi = warped_image[max(0, int(y0 * px_per_mm)):int(y1 * px_per_mm), max(0, int(x0 * px_per_mm)):int(x1 * px_per_mm)]
-    ok, png = cv2.imencode(".png", roi)
-    if roi.size == 0 or not ok:
+    png = _row_png(warped_image, boxes, px_per_mm, left_mm=8)  # include the question number
+    if png is None:
         return None
     letters = [chr(ord("A") + i) for i in sorted(boxes)]
     try:
         text, _ = llm.complete(
             _MULTIPLE_MARKS_PROMPT.format(question=q_num, letters=", ".join(letters)),
-            images=[(png.tobytes(), "image/png")], max_tokens=2000, json_output=True,
+            images=[(png, "image/png")], max_tokens=2000, json_output=True,
             purpose="resolve_multiple_marks", context={"page": page_number, "question": q_num},
         )
         answer = str(parse_json_response(text).get("answer", "") or "").strip().upper()[:1]
@@ -261,7 +323,7 @@ def _save_staged_sheets(page_result: dict, warped_sheet, sheet_layout, solutions
 def _correct_answer_sheet(frame, page_number: int, source_path: str, reader: HeaderReader,
                           solutions_per_model: Dict[str, Dict[int, int]], questions_dir: str,
                           simulated_scan_manifest: Dict[str, dict], staged_pages_dir: str,
-                          debug_dir: str, header_layout) -> Optional[dict]:
+                          debug_dir: str, header_layout, model_choices: int = 0) -> Optional[dict]:
     """Read and score one scanned page as an answer sheet. Returns its result (with
     ``model_id``), or None if it is not a readable answer sheet."""
     marker_corners = find_fiducial_markers(frame, debug_dir, page_number)
@@ -270,7 +332,9 @@ def _correct_answer_sheet(frame, page_number: int, source_path: str, reader: Hea
         return None
     warped_sheet = apply_perspective_transform(frame, marker_corners, PX_PER_MM)
 
-    model_id, header = reader.read_model_id(warped_sheet, header_layout, page_number)
+    model_id, header = reader.read_model_id(warped_sheet, header_layout, page_number, read_model_box=not model_choices)
+    if model_choices:
+        model_id = _read_model_boxes(warped_sheet, header_layout, reader.llm, PX_PER_MM, page_number)
     if not model_id or model_id not in solutions_per_model:
         logging.warning(f"Could not detect a valid model ID for page {page_number} (detected: '{model_id}'). Skipping page.")
         return None
@@ -281,7 +345,7 @@ def _correct_answer_sheet(frame, page_number: int, source_path: str, reader: Hea
     if questions is None:
         # Still an answer sheet: its exam's other pages are skipped.
         return {"model_id": model_id, "skip": True}
-    sheet_layout = layout.get_answer_sheet_layout(questions)
+    sheet_layout = layout.get_answer_sheet_layout(questions, model_choices=model_choices)
     ocr_student_id, student_name = reader.read_student(warped_sheet, sheet_layout, header, page_number)
 
     scanned_id = f"scan_{uuid.uuid4().hex[:10]}"
@@ -434,7 +498,10 @@ def correct_exams(
 
     # The header boxes do not depend on the questions: any layout locates them.
     dummy_question = PexamQuestion(id=1, text='d', options=[PexamOption(text=f'{i}', is_correct=(i == 0)) for i in range(5)])
-    header_layout = layout.get_answer_sheet_layout(questions=[dummy_question])
+    model_choices = layout.read_model_choices(questions_dir)
+    if model_choices:
+        logging.info("The answer sheets have %d model boxes: the model is read from the marked one.", model_choices)
+    header_layout = layout.get_answer_sheet_layout(questions=[dummy_question], model_choices=model_choices)
     exam_pages_per_model = _exam_pages_per_model(questions_dir)
 
     all_results = []
@@ -447,7 +514,7 @@ def correct_exams(
         logging.info(f"Processing page {page_number}...")
         result = _correct_answer_sheet(
             frame, page_number, image_sources[i] if i < len(image_sources) else "", reader, solutions_per_model,
-            questions_dir, simulated_scan_manifest, staged_pages_dir, debug_dir, header_layout)
+            questions_dir, simulated_scan_manifest, staged_pages_dir, debug_dir, header_layout, model_choices)
         if result is None:
             continue
         skip_until_page = page_number + exam_pages_per_model.get(str(result["model_id"]), 1) - 1

@@ -1,4 +1,6 @@
 # All dimensions are in millimeters (mm)
+import json
+import os
 from typing import Dict, Tuple, NamedTuple, List, Union
 from pexams.schemas import PexamQuestion
 
@@ -25,6 +27,11 @@ class AnswerSheetLayout(NamedTuple):
     question_numbers: Dict[Union[int, str], Tuple[float, float]]
     header_labels: Dict[int, Dict[int, Tuple[float, float]]] # group_index -> label_index -> (x, y)
     answer_boxes: Dict[Union[int, str], Dict[int, BoxCoordinates]] # question_id -> option_index -> BoxCoordinates
+    # With model boxes (``--model-bubbles``) the student marks the model instead of finding it
+    # printed: model number (1..N) -> its box and the position of its number above it.
+    model_label: Tuple[float, float] = (0, 0)
+    model_numbers: Dict[int, Tuple[float, float]] = {}
+    model_boxes: Dict[int, BoxCoordinates] = {}
 
 # --- Page and Printable Area ---
 PRINTABLE_WIDTH = 180
@@ -42,6 +49,17 @@ MODEL_ID_BOX_TL = (5, 32)
 MODEL_ID_BOX_WIDTH = 4.5
 MODEL_ID_BOX_HEIGHT = 6.0
 
+
+# Model boxes (``--model-bubbles``), in place of the model box: a "Model" label and one box per
+# model, as the option boxes of a question, with the model numbers above them.
+MODEL_BOXES_LABEL_POS = (5, 34.4)
+MODEL_BOXES_START_X = 21
+MODEL_BOXES_TOP = 35.5
+MODEL_NUMBERS_TOP = 31.3
+MAX_MODEL_BOXES = 10  # they must end before the instructions box (x = 90)
+
+# Written next to the exam PDFs when the sheets have model boxes, so that the corrector knows.
+ANSWER_SHEET_FILE = "answer_sheet.json"
 
 STUDENT_ID_LABEL_POS = (5, 40)
 STUDENT_ID_BOX_START = (5, 47)
@@ -90,8 +108,46 @@ BUBBLE_STEP_X = OPTION_BOX_WIDTH + OPTION_BOX_HORIZONTAL_SPACING
 BUBBLE_STEP_Y = ANSWER_ROW_HEIGHT + ANSWER_ROW_VERTICAL_SPACING
 
 
-def get_answer_sheet_layout(questions: List[PexamQuestion]) -> AnswerSheetLayout:
-    """Calculates the absolute mm coordinates for every element on the answer sheet."""
+def write_model_choices(output_dir: str, model_choices: int) -> None:
+    """Record in ``output_dir`` that the answer sheets have ``model_choices`` model boxes (0: a
+    printed model number, the default, which removes a previous record)."""
+    path = os.path.join(output_dir, ANSWER_SHEET_FILE)
+    if model_choices:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"model_boxes": model_choices}, f, indent=2)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def read_model_choices(exam_dir: str) -> int:
+    """The number of model boxes of the answer sheets generated in ``exam_dir`` (0: none)."""
+    path = os.path.join(exam_dir or "", ANSWER_SHEET_FILE)
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding="utf-8") as f:
+        return int(json.load(f).get("model_boxes", 0))
+
+
+def _model_boxes(model_choices: int) -> Tuple[Dict[int, Tuple[float, float]], Dict[int, BoxCoordinates]]:
+    if model_choices > MAX_MODEL_BOXES:
+        raise ValueError(f"At most {MAX_MODEL_BOXES} models fit as model boxes on the answer sheet, got {model_choices}.")
+    numbers, boxes = {}, {}
+    for model in range(1, model_choices + 1):
+        x = MODEL_BOXES_START_X + (model - 1) * BUBBLE_STEP_X
+        numbers[model] = (x, MODEL_NUMBERS_TOP)
+        boxes[model] = BoxCoordinates(
+            top_left=(x, MODEL_BOXES_TOP),
+            bottom_right=(x + OPTION_BOX_WIDTH, MODEL_BOXES_TOP + OPTION_BOX_HEIGHT),
+            center=(x + OPTION_BOX_WIDTH / 2, MODEL_BOXES_TOP + OPTION_BOX_HEIGHT / 2),
+        )
+    return numbers, boxes
+
+
+def get_answer_sheet_layout(questions: List[PexamQuestion], model_choices: int = 0) -> AnswerSheetLayout:
+    """Calculates the absolute mm coordinates for every element on the answer sheet.
+
+    ``model_choices`` > 0 replaces the printed model number by that many boxes to mark it.
+    """
     
     num_questions = len(questions)
     max_options = max(len(q.options) for q in questions) if questions else 0
@@ -125,6 +181,8 @@ def get_answer_sheet_layout(questions: List[PexamQuestion]) -> AnswerSheetLayout
         bottom_right=(STUDENT_SIGNATURE_BOX_TL[0] + STUDENT_SIGNATURE_BOX_WIDTH, STUDENT_SIGNATURE_BOX_TL[1] + STUDENT_SIGNATURE_BOX_HEIGHT),
         center=(STUDENT_SIGNATURE_BOX_TL[0] + STUDENT_SIGNATURE_BOX_WIDTH / 2, STUDENT_SIGNATURE_BOX_TL[1] + STUDENT_SIGNATURE_BOX_HEIGHT / 2)
     )
+
+    model_numbers, model_boxes = _model_boxes(model_choices)
 
     # --- Answer Boxes and Labels ---
     question_numbers, header_labels, answer_boxes = {}, {}, {}
@@ -182,5 +240,8 @@ def get_answer_sheet_layout(questions: List[PexamQuestion]) -> AnswerSheetLayout
         instructions=INSTRUCTIONS_POS,
         question_numbers=question_numbers,
         header_labels=header_labels,
-        answer_boxes=answer_boxes
+        answer_boxes=answer_boxes,
+        model_label=MODEL_BOXES_LABEL_POS,
+        model_numbers=model_numbers,
+        model_boxes=model_boxes,
     )

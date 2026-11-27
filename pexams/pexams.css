@@ -49,7 +49,7 @@ h2 { font-size: 12pt; }
     height: 267mm; /* A4 height minus margins */
 }
 
-.exam-info, .student-name-label, .student-id-label, .student-signature-label, .student-id-suffix {
+.exam-info, .student-name-label, .student-id-label, .student-signature-label, .student-id-suffix, .model-label {
     /* Shared styles for header text elements */
     font-size: 10pt;
     color: #333;
