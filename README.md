@@ -229,6 +229,7 @@ pexams generate <input_file> --to <format> --output-dir <path> [OPTIONS]
 - `--mc-total-points <float>`: Assign a total value to all multiple-choice questions and distribute it evenly. Do not combine this with per-question non-default MC points.
 - `--fill-answer-space`: Grow the open-answer boxes of each page so they use the free space left at its bottom. Boxes with an explicit `height_mm` keep their size.
 - `--show-points {auto,always,never}`: Print each question's points after its number, e.g. `[1.5 pt]` (`[1,5 pt]` with a decimal-comma `--lang`). `auto` (default) prints them only when the exam has open-answer questions or questions of different value; a test where every question is worth the same shows none. The printed value is the question's own `points` (after `--mc-total-points`), not rescaled, so choose points that add up to the total you announce.
+- `--model-bubbles`: Instead of printing the model number on the answer sheet, print a row of boxes `1`…`N` (one per model, as the option boxes of a question) where the student marks the model of the question booklet. The answer sheet is then the same for every model, so it can be printed apart from the questions (e.g. stapled booklets) and handed out from a single pile: it has no footer (which shows the model), and the question pages are numbered from 1; tell students in the instructions (`--custom-header`) to mark the model of their booklet, which the page footer shows. `answer_sheet.json` in the output directory tells the correction to read the marked box; a sheet with no box marked is skipped with a warning, and when several are marked the vision LLM decides which one is final (as with a crossed-out answer), or the sheet is skipped. Up to 10 models.
 
 ### Comprehensive Example
 
@@ -273,7 +274,7 @@ pexams correct \
 ```
 
 - The `--input-path` can be a PDF file or a folder of images (PNG, JPG) or PDFs. If the batch was scanned into several PDFs, pass them all (`--input-path scan1.pdf scan2.pdf scan3.pdf`) or their folder: pages are read in the order given (files in a folder sorted by name) as one batch, so an exam may even be split between two PDFs.
-- The `--exam-dir` must contain the `exam_model_*_questions.json` files generated alongside the exam PDFs.
+- The `--exam-dir` must contain the `exam_model_*_questions.json` files generated alongside the exam PDFs (and `answer_sheet.json`, for sheets made with `--model-bubbles`).
 
 **Mark Filling Arguments:**
 

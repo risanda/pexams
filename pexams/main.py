@@ -18,7 +18,7 @@ OUTPUT_FORMATS = ["pexams", "rexams", "wooclap", "gift", "md", "moodle"]
 # The flags of add_generate_pdf_arguments, which only apply to --to pexams.
 PDF_ONLY_ARGUMENTS = ["num_models", "columns", "font_size", "total_students", "keep_html", "generate_fakes",
                       "generate_references", "extra_model_templates", "custom_header", "mc_total_points",
-                      "fill_answer_space", "show_points"]
+                      "fill_answer_space", "show_points", "model_bubbles"]
 SEPARATOR_NAMES = {"semi": ";", "comma": ",", "tab": "\t", "pipe": "|"}
 
 
@@ -38,7 +38,7 @@ def add_generate_pdf_arguments(parser: argparse.ArgumentParser, defaults: Option
     d = _defaults(defaults, exam_title="Final Exam", exam_course=None, exam_date=None, lang="en", num_models=4,
                   columns=1, font_size="11pt", total_students=0, extra_model_templates=0, keep_html=False,
                   generate_fakes=0, generate_references=False, custom_header=None, mc_total_points=None,
-                  fill_answer_space=False, show_points="auto")
+                  fill_answer_space=False, show_points="auto", model_bubbles=False)
     parser.add_argument("--exam-title", type=str, default=d["exam_title"], help="Title of the exam (default: %(default)s).")
     parser.add_argument("--exam-course", type=str, default=d["exam_course"], help="Course name for the exam.")
     parser.add_argument("--exam-date", type=str, default=d["exam_date"], help="Date of the exam.")
@@ -70,6 +70,10 @@ def add_generate_pdf_arguments(parser: argparse.ArgumentParser, defaults: Option
     parser.add_argument("--show-points", choices=["auto", "always", "never"], default=d["show_points"],
                         help="Print each question's points, e.g. [1.5 pt], after its number. 'auto' (default) prints "
                              "them when there are open-answer questions or questions of different value.")
+    parser.add_argument("--model-bubbles", action="store_true", default=d["model_bubbles"],
+                        help="Instead of printing the model number on the answer sheet, a row of boxes 1..N where the "
+                             "student marks the model of the question booklet: the same answer sheet for every model. "
+                             "The correction reads the marked box.")
 
 
 def add_correct_arguments(parser: argparse.ArgumentParser, defaults: Optional[dict] = None) -> None:
@@ -196,6 +200,7 @@ def run_correction(args: argparse.Namespace, lang: Optional[str] = None) -> bool
         csv_filepath=results_csv,
         max_score=max_score,
         output_dir=args.output_dir,
+        exam_dir=args.exam_dir,
         void_questions_str=args.void_questions,
         solutions_per_model=solutions_full,
         void_questions_nicely_str=args.void_questions_nicely,
@@ -306,6 +311,7 @@ def _cmd_generate(args, subparser):
             mc_total_points=args.mc_total_points,
             fill_answer_space=args.fill_answer_space,
             show_points=args.show_points,
+            model_bubbles=args.model_bubbles,
         )
         return
 

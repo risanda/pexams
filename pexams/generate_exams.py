@@ -42,13 +42,25 @@ def _box_style(coords) -> str:
 
 def _answer_sheet_header_elements(layout_data, exam_model: int, exam_title: str, exam_course: Optional[str],
                                   exam_date: Optional[str], selected_lang: dict) -> List[str]:
-    """Title, model box and course/date line."""
+    """Title, model box (or model boxes to mark) and course/date line."""
     elements = [
         f'<h1 class="exam-title" style="{_abs_style(*layout_data.exam_title, layout_data.exam_title_width)}">{exam_title}</h1>',
-        f'<div class="model-id-box" style="{_box_style(layout_data.model_id_box)}"></div>',
-        # The model number is positioned separately, over the box
-        f'<div class="model-id-text" style="{_box_style(layout_data.model_id_box)}">{exam_model}</div>',
     ]
+    if layout_data.model_boxes:
+        # The same sheet for every model: the student marks the model of the question booklet.
+        model_word = selected_lang.get("model") or selected_lang["title"].rsplit(" - ", 1)[-1]
+        elements.append(f'<div class="model-label" style="{_abs_style(*layout_data.model_label)}"><b>{model_word}</b></div>')
+        for model, (x, y) in layout_data.model_numbers.items():
+            style = _abs_style(x, y, layout.HEADER_OPTION_LABEL_WIDTH, layout.HEADER_ROW_HEIGHT)
+            elements.append(f'<div class="header-option" style="{style}">{model}</div>')
+        for box in layout_data.model_boxes.values():
+            elements.append(f'<div class="option-box" style="{_box_style(box)}"></div>')
+    else:
+        elements += [
+            f'<div class="model-id-box" style="{_box_style(layout_data.model_id_box)}"></div>',
+            # The model number is positioned separately, over the box
+            f'<div class="model-id-text" style="{_box_style(layout_data.model_id_box)}">{exam_model}</div>',
+        ]
     exam_info_parts = []
     if exam_course:
         exam_info_parts.append(f"<span>{selected_lang['course']}: {exam_course}</span>")
@@ -128,15 +140,19 @@ def _generate_answer_sheet_html(
     exam_date: Optional[str],
     lang: str = "en",
     header_only: bool = False,
+    model_choices: int = 0,
 ) -> str:
     """Generates the pure HTML for the answer sheet with absolutely positioned elements.
 
     With ``header_only`` only the title, model box and student fields are returned (no
     instructions or answer grid), at the same coordinates as on the answer sheet, so they
     can be placed at the top of the first question page and still be read by the corrector.
+
+    With ``model_choices`` > 0 the sheet has that many boxes to mark the model instead of the
+    number ``exam_model`` printed, so it is the same for every model.
     """
     selected_lang = LANG_STRINGS.get(lang, LANG_STRINGS["en"])
-    layout_data = layout.get_answer_sheet_layout(questions)
+    layout_data = layout.get_answer_sheet_layout(questions, model_choices=model_choices)
 
     html_elements = _answer_sheet_header_elements(layout_data, exam_model, exam_title, exam_course, exam_date, selected_lang)
     html_elements += _student_box_elements(layout_data, selected_lang)
@@ -369,7 +385,8 @@ def _shuffle_model_options(model_questions: List[PexamQuestion]) -> None:
 
 def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_title: str, exam_course: Optional[str],
                exam_date: Optional[str], lang: str, css_content: str, font_size: str, column_class: str,
-               custom_header_html: str, print_points: bool, markdown_asset_base_dir: Optional[str]) -> str:
+               custom_header_html: str, print_points: bool, markdown_asset_base_dir: Optional[str],
+               model_choices: int = 0) -> str:
     """The complete HTML document of one exam model."""
     model_mc_questions = [q for q in model_questions if q.is_multiple_choice]
     # Without multiple-choice questions there is nothing to mark on an answer sheet: the
@@ -379,7 +396,7 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
     header_on_first_page = not model_mc_questions
     answer_sheet_html = _generate_answer_sheet_html(
         model_mc_questions, model_number, exam_title=exam_title, exam_course=exam_course, exam_date=exam_date,
-        lang=lang, header_only=header_on_first_page,
+        lang=lang, header_only=header_on_first_page, model_choices=model_choices,
     )
     if header_on_first_page:
         first_page_header_html = answer_sheet_html
@@ -391,7 +408,7 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
         first_page_header_html = ""
         spacer_html = ""
         pages_before_questions_html = f"""{answer_sheet_html}
-    <div class="page-container" style="page-break-after: always;"></div>"""
+    <div class="page-container answer-sheet-back" style="page-break-after: always;"></div>"""
     # Already HTML: a second Markdown pass could only alter code blocks and math.
     questions_html = _generate_questions_markdown(model_questions, show_points=print_points, lang=lang)
     if markdown_asset_base_dir:
@@ -432,7 +449,8 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
 
 
 def _render_exam_pdf(html_path: str, pdf_path: str, model_questions: List[PexamQuestion], model_number: int,
-                     exam_title: str, exam_date: Optional[str], fill_answer_space: bool) -> List[dict]:
+                     exam_title: str, exam_date: Optional[str], fill_answer_space: bool,
+                     sheet_apart: bool = False) -> List[dict]:
     """Print one exam model to PDF and return the measured positions of its open-answer boxes."""
     def lay_out(page):
         # Lay the page out exactly as it will be printed (A4 content width, print media),
@@ -447,7 +465,7 @@ def _render_exam_pdf(html_path: str, pdf_path: str, model_questions: List[PexamQ
         # each A4 sheet so they use the exam font. Chromium's header/footer templates
         # cannot load web or embedded fonts and fall back to Times.
         header_text = f"{exam_title} - {exam_date}" if exam_date else exam_title
-        wrap_pages_with_header_footer(page, header_text, f"Model {model_number}")
+        wrap_pages_with_header_footer(page, header_text, f"Model {model_number}", sheet_apart=sheet_apart)
         return areas
 
     return html_to_pdf(html_path, pdf_path, before_pdf=lay_out, prefer_css_page_size=True,
@@ -455,12 +473,12 @@ def _render_exam_pdf(html_path: str, pdf_path: str, model_questions: List[PexamQ
 
 
 def _generate_test_scans(pdf_path: str, model_questions: List[PexamQuestion], output_dir: str, model_number: int,
-                         generate_references: bool, fakes_per_model: List[int]) -> None:
+                         generate_references: bool, fakes_per_model: List[int], model_choices: int = 0) -> None:
     from pexams.simulated_scans import generate_reference_scan, generate_simulated_scan
 
     if generate_references:
         logging.info(f"Generating reference scan for model {model_number}")
-        generate_reference_scan(pdf_path, model_questions, output_dir, model_number)
+        generate_reference_scan(pdf_path, model_questions, output_dir, model_number, model_choices=model_choices)
     if not fakes_per_model:
         return
     if model_number > len(fakes_per_model):
@@ -471,7 +489,8 @@ def _generate_test_scans(pdf_path: str, model_questions: List[PexamQuestion], ou
     if num_fakes > 0:
         logging.info(f"Test mode enabled: Generating {num_fakes} simulated scan(s) for model {model_number}")
         for fake_idx in range(1, num_fakes + 1):
-            generate_simulated_scan(pdf_path, model_questions, output_dir, f"{model_number}_{fake_idx}")
+            generate_simulated_scan(pdf_path, model_questions, output_dir, f"{model_number}_{fake_idx}",
+                                    model_choices=model_choices, model_mark=model_number)
 
 
 def generate_exams(
@@ -494,6 +513,7 @@ def generate_exams(
     mc_total_points: Optional[float] = None,
     fill_answer_space: bool = False,
     show_points: str = "auto",
+    model_bubbles: bool = False,
 ):
     """
     Generates exam PDFs from a list of questions using Playwright.
@@ -510,6 +530,12 @@ def generate_exams(
     ``always``, ``never``, or ``auto`` (default), which prints them only when the exam has
     open-answer questions or questions of different value. The printed value is the
     question's own ``points`` (after ``mc_total_points``), not rescaled to any total.
+
+    model_bubbles: Instead of the model number printed on the answer sheet, a row of boxes
+    1..num_models where the student marks the model of the question booklet: the answer sheet
+    is the same for every model, so it can be printed apart from the (stapled) questions: it has
+    no footer (which shows the model), and the question pages are numbered from 1.
+    The corrector reads the marked box; ``answer_sheet.json`` in ``output_dir`` tells it so.
     """
     logging.info("Starting pexams PDF generation.")
     questions_list = _load_questions(questions)
@@ -517,12 +543,17 @@ def generate_exams(
         return
     _check_and_scale_mc_points(questions_list, mc_total_points)
     print_points = _should_show_points(questions_list, show_points)
+    model_choices = num_models if model_bubbles else 0
+    if model_choices > layout.MAX_MODEL_BOXES:
+        logging.error(f"--model-bubbles: at most {layout.MAX_MODEL_BOXES} models fit on the answer sheet.")
+        return
 
     logging.info(f"Loaded {len(questions_list)} questions.")
     logging.info(f"Exams will be output to: {output_dir}")
     if not os.path.isdir(output_dir):
         os.makedirs(output_dir)
         logging.info(f"Created output directory: {output_dir}")
+    layout.write_model_choices(output_dir, model_choices)
     fakes_per_model = _fakes_per_model(generate_fakes, num_models)
 
     css_path = os.path.join(os.path.dirname(__file__), "pexams.css")
@@ -559,15 +590,16 @@ def generate_exams(
         with open(html_filepath, "w", encoding="utf-8") as f:
             f.write(_exam_html(model_questions, i, exam_title, exam_course, exam_date, lang, css_content, font_size,
                                COLUMN_CLASSES.get(columns, ""), custom_header_html, print_points,
-                               markdown_asset_base_dir))
+                               markdown_asset_base_dir, model_choices))
         logging.info(f"Generated HTML for exam model {i}: {html_filepath}")
 
         try:
             open_answer_areas.extend(_render_exam_pdf(html_filepath, pdf_filepath, model_questions, i, exam_title,
-                                                      exam_date, fill_answer_space))
+                                                      exam_date, fill_answer_space, sheet_apart=bool(model_choices)))
             logging.info(f"Successfully generated PDF for model {i}: {pdf_filepath}")
             generated_pdfs.append(pdf_filepath)
-            _generate_test_scans(pdf_filepath, model_questions, output_dir, i, generate_references, fakes_per_model)
+            _generate_test_scans(pdf_filepath, model_questions, output_dir, i, generate_references, fakes_per_model,
+                                 model_choices)
         except PlaywrightError as e:
             logging.error(f"Playwright failed to generate PDF for model {i}: {e}")
             logging.error("Have you installed the browser binaries? Try running 'playwright install'")

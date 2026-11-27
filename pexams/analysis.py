@@ -15,6 +15,7 @@ import pandas as pd  # noqa: E402
 from tabulate import tabulate  # noqa: E402
 
 from pexams import utils  # noqa: E402
+from pexams.layout import read_model_choices  # noqa: E402
 from pexams.pdf_render import html_document, html_to_pdf  # noqa: E402
 
 PASS_MARK = 5.0
@@ -420,7 +421,7 @@ UNVOIDED_SCANS_DIR = ".unvoided"  # inside scanned_pages: sheets as drawn by a c
 
 
 def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model: Dict,
-                         voided_questions: List[int], lang: str = "en") -> int:
+                         voided_questions: List[int], lang: str = "en", model_choices: int = 0) -> int:
     """Redraw each student's annotated answer sheet (``<output_dir>/scanned_pages/<id>.png``) from
     what ``correction_results.csv`` says now: the answers (so a manual fix of a misread answer shows
     up), the ID and name read, and a grey line labelled e.g. "ANULADA" across voided questions.
@@ -428,7 +429,8 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
     It draws on the unannotated sheet saved by the correction (``scanned_pages/.raw/``). Sheets
     corrected before that existed only get the void marks, drawn on a copy of the original kept in
     ``scanned_pages/.unvoided/``. Needs the full question data per model (``solutions_per_model`` as
-    from ``utils.load_solutions``) to rebuild the sheet layout. Returns the number of sheets written.
+    from ``utils.load_solutions``) to rebuild the sheet layout, with ``model_choices`` model boxes
+    (``--model-bubbles``) if the sheets have them. Returns the number of sheets written.
     """
     import re
     import shutil
@@ -452,7 +454,7 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
             dumps = [q for _, q in sorted((solutions_per_model or {}).get(model_id, {}).items()) if isinstance(q, dict)]
             try:
                 questions = [PexamQuestion.model_validate(q) for q in dumps]
-                models[model_id] = (get_answer_sheet_layout(questions) if questions else None,
+                models[model_id] = (get_answer_sheet_layout(questions, model_choices=model_choices) if questions else None,
                                     {q.id: q.correct_answer_index for q in questions if q.correct_answer_index is not None})
             except Exception as e:
                 logging.warning("Cannot rebuild the answer sheet of model %s to redraw it: %s", model_id, e)
@@ -677,7 +679,8 @@ def analyze_results(
 
     # Keep the annotated answer sheets (shown to students) consistent with the voids.
     sheets = redraw_answer_sheets(output_dir, df, solutions_per_model,
-                                  sorted(set(void_q_list) | set(void_q_nicely_list)), lang=lang)
+                                  sorted(set(void_q_list) | set(void_q_nicely_list)), lang=lang,
+                                  model_choices=read_model_choices(exam_dir) if exam_dir else 0)
     if sheets:
         logging.info("Redrew %d annotated answer sheet(s) from correction_results.csv.", sheets)
 
