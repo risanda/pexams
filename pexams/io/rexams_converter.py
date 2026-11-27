@@ -93,7 +93,7 @@ def prepare_for_rexams(questions: List[PexamQuestion], output_dir: str, max_imag
             rmd_content.append(f"exname: Question {q.id}")
             rmd_content.append("extype: mchoice")
             rmd_content.append(f"exsolution: {solution_bitstring}")
-            rmd_content.append("exshuffle: TRUE")
+            rmd_content.append("exshuffle: TRUE" if q.shuffle_options else "exshuffle: FALSE")
             
             # Difficulty and other metadata not currently in PexamQuestion schema
             

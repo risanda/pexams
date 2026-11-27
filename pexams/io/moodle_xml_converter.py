@@ -98,7 +98,7 @@ def _add_settings_and_feedback(doc: minidom.Document, question_elem, q: PexamQue
         ("hidden", "0"),
         ("idnumber", str(q.id)),
         ("single", "true"),
-        ("shuffleanswers", "true"),
+        ("shuffleanswers", "true" if q.shuffle_options else "false"),
         ("answernumbering", "abc"),
     )
     for name, value in settings:
@@ -108,9 +108,10 @@ def _add_settings_and_feedback(doc: minidom.Document, question_elem, q: PexamQue
 
 
 def _add_answers(doc: minidom.Document, question_elem, q: PexamQuestion, base_dir: Optional[str]) -> None:
-    """The options in random order, each with its own files and an empty feedback."""
+    """The options in random order (or in their fixed order), each with its own files and an empty feedback."""
     options_list = list(q.options)
-    random.shuffle(options_list)
+    if q.shuffle_options:
+        random.shuffle(options_list)
     for option in options_list:
         files: Dict[str, str] = {}
         answer = _html_element(doc, question_elem, "answer", _moodle_html(option.text, base_dir, files), files)

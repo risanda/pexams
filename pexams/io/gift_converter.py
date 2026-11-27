@@ -55,7 +55,8 @@ def convert_to_gift(questions: List[PexamQuestion], output_file: str, max_image_
             f.write(f"[html]{escape_gift(question_text)} {{\n")
 
             options_list = list(q.options)
-            random.shuffle(options_list)  # Shuffle order in GIFT file
+            if q.shuffle_options:  # GIFT has no per-question setting: a quiz that shuffles answers still does
+                random.shuffle(options_list)  # Shuffle order in GIFT file
             for option in options_list:
                 prefix = "=" if option.is_correct else "~"
                 f.write(f"\t{prefix}{escape_gift(_gift_html(option.text, base_dir, paragraph=False))}\n")

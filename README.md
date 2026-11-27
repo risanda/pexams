@@ -140,6 +140,7 @@ Optional explanation text...
 - Question IDs must be unique; they can be strings or integers.
 - Per-question points can be set in the header with `{points=2.5}`. In mixed exams, or when questions have different values, they are printed after the question number, e.g. **3.** **[2.5 pt]** (see `--show-points`).
 - Per-question font size can be set with `{font_size=8pt}`.
+- `{shuffle=false correct=C}` prints the options in the written order in every model (and keeps it in the Moodle XML, GIFT, Wooclap and R/exams exports), with the correct one given by `correct` (a letter, or a number from 1; default: the first). For options that name parts of a figure (`Figure A` to `Figure D` for panels A-D): shuffled, option A could read `Figure C`.
 - `<!-- comments -->` are ignored (a commented-out question is skipped).
 - The question text, the options and the custom header (`--custom-header`) are Markdown:
 

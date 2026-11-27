@@ -117,12 +117,13 @@ def convert_to_wooclap(questions: List[PexamQuestion], output_file: str):
              logging.warning(f"Question {q.id} has no correct answer, skipping.")
              continue
         
-        options = [correct_opt] + distractors
+        options = [correct_opt] + distractors if q.shuffle_options else [o.text for o in q.options]
         current_num_choices = len(options)
         if current_num_choices > max_choices:
             max_choices = current_num_choices
 
-        random.shuffle(options) # Shuffle options for Wooclap display
+        if q.shuffle_options:
+            random.shuffle(options) # Shuffle options for Wooclap display
 
         correct_index_str = None
         for i, option in enumerate(options):
