@@ -10,10 +10,14 @@ PRINT_CONTENT_WIDTH_MM = 180  # A4 width (210mm) minus 15mm margins
 PRINT_CONTENT_HEIGHT_MM = 267  # A4 height (297mm) minus 15mm margins
 
 
-def wrap_pages_with_header_footer(page, header_text: str, footer_prefix: str) -> int:
-    """Wraps each page container in an A4 sheet (15mm margins) with its own header and footer."""
+def wrap_pages_with_header_footer(page, header_text: str, footer_template: str) -> int:
+    """Wraps each page container in an A4 sheet (15mm margins) with its own header and footer.
+
+    ``footer_template`` is the footer text, with ``{page}`` and ``{pages}`` replaced by the page
+    number and the number of pages, e.g. ``"Model 2 - Page {page} of {pages}"``.
+    """
     return page.evaluate(
-        """([headerText, footerPrefix]) => {
+        """([headerText, footerTemplate]) => {
             const style = document.createElement('style');
             style.textContent = `
                 @page { size: A4; margin: 0; }
@@ -32,7 +36,8 @@ def wrap_pages_with_header_footer(page, header_text: str, footer_prefix: str) ->
                 sheet.className = 'pexams-sheet' + (index === containers.length - 1 ? ' last' : '');
                 container.parentNode.insertBefore(sheet, container);
                 sheet.appendChild(container);
-                for (const [edge, text] of [['top', headerText], ['bottom', `${footerPrefix} - Page ${index + 1} of ${containers.length}`]]) {
+                const footerText = footerTemplate.replaceAll('{page}', index + 1).replaceAll('{pages}', containers.length);
+                for (const [edge, text] of [['top', headerText], ['bottom', footerText]]) {
                     const running = document.createElement('div');
                     running.className = 'pexams-running';
                     running.style[edge] = '6mm';
@@ -42,7 +47,7 @@ def wrap_pages_with_header_footer(page, header_text: str, footer_prefix: str) ->
             });
             return containers.length;
         }""",
-        [header_text, footer_prefix],
+        [header_text, footer_template],
     )
 
 

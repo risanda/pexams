@@ -221,7 +221,7 @@ pexams generate <input_file> --to <format> --output-dir <path> [OPTIONS]
 - `--font-size <str>`: Base font size for the exam (e.g., '10pt', '12px'; default: '10pt').
 - `--total-students <int>`: Total number of students for mass PDF generation (default: 0).
 - `--extra-model-templates <int>`: Number of extra template sheets (answer sheet only) to generate per model (default: 0).
-- `--lang <str>`: Language for the answer sheet labels (e.g., 'en', 'es'; default: 'en').
+- `--lang <str>`: Language of the answer sheet labels and of the page footer, e.g. 'es' prints `Modelo 2 - Página 3 de 8` (default: 'en').
 - `--keep-html`: If set, keeps the intermediate HTML files used for PDF generation.
 - `--generate-fakes <int>`: Generates a number of simulated scans with fake answers for testing the correction process (default: 0).
 - `--generate-references`: If set, generates a reference scan with the correct answers marked for each model.

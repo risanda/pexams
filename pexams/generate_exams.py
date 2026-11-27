@@ -403,7 +403,7 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>{exam_title} - Model {model_number}</title>
+    <title>{exam_title} - {LANG_STRINGS.get(lang, LANG_STRINGS["en"]).get("model", "Model")} {model_number}</title>
     {head}
     <style>
         {css_content}
@@ -431,8 +431,14 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
 """
 
 
+def footer_template(model_number: int, lang: str = "en") -> str:
+    """The footer of every page, in ``lang``: ``"Model 2 - Page {page} of {pages}"``."""
+    strings = {**LANG_STRINGS["en"], **LANG_STRINGS.get(lang, {})}
+    return f"{strings['model']} {model_number} - {strings['page_of']}"
+
+
 def _render_exam_pdf(html_path: str, pdf_path: str, model_questions: List[PexamQuestion], model_number: int,
-                     exam_title: str, exam_date: Optional[str], fill_answer_space: bool) -> List[dict]:
+                     exam_title: str, exam_date: Optional[str], fill_answer_space: bool, lang: str = "en") -> List[dict]:
     """Print one exam model to PDF and return the measured positions of its open-answer boxes."""
     def lay_out(page):
         # Lay the page out exactly as it will be printed (A4 content width, print media),
@@ -447,7 +453,7 @@ def _render_exam_pdf(html_path: str, pdf_path: str, model_questions: List[PexamQ
         # each A4 sheet so they use the exam font. Chromium's header/footer templates
         # cannot load web or embedded fonts and fall back to Times.
         header_text = f"{exam_title} - {exam_date}" if exam_date else exam_title
-        wrap_pages_with_header_footer(page, header_text, f"Model {model_number}")
+        wrap_pages_with_header_footer(page, header_text, footer_template(model_number, lang))
         return areas
 
     return html_to_pdf(html_path, pdf_path, before_pdf=lay_out, prefer_css_page_size=True,
@@ -564,7 +570,7 @@ def generate_exams(
 
         try:
             open_answer_areas.extend(_render_exam_pdf(html_filepath, pdf_filepath, model_questions, i, exam_title,
-                                                      exam_date, fill_answer_space))
+                                                      exam_date, fill_answer_space, lang))
             logging.info(f"Successfully generated PDF for model {i}: {pdf_filepath}")
             generated_pdfs.append(pdf_filepath)
             _generate_test_scans(pdf_filepath, model_questions, output_dir, i, generate_references, fakes_per_model)
