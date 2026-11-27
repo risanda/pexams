@@ -33,3 +33,24 @@ def test_header_only_has_no_grid_or_instructions():
         assert absent not in html
     for present in ("exam-title", "model-id-box", "student-name-box", "id-box", "student-signature-box"):
         assert f'class="{present}"' in html
+
+
+def test_labels_and_id_suffix_override_the_language():
+    html = _generate_answer_sheet_html(
+        _questions(5), 1, "T", None, None, lang="es",
+        labels={"id": "Correo UV", "id_suffix": "@alumni.uv.es", "signature": "Nº identificación"},
+    )
+    assert "<b>Correo UV</b>" in html and "<b>Nº identificación</b>" in html
+    assert "<b>Firma</b>" not in html and "<b>Nombre alumno</b>" in html
+    box = layout.get_answer_sheet_layout(_questions(5)).student_id_box
+    assert f'class="student-id-suffix" style="position: absolute; left: {box.bottom_right[0] + 1.5}mm;' in html
+    assert ">@alumni.uv.es</div>" in html
+
+
+def test_no_id_suffix_by_default():
+    assert "student-id-suffix" not in _generate_answer_sheet_html(_questions(5), 1, "T", None, None, lang="es")
+
+
+def test_sheet_labels_escape_and_drop_empty_values():
+    from pexams.generate_exams import sheet_labels
+    assert sheet_labels(id_label="A & B", id_suffix=None, signature_label="") == {"id": "A &amp; B"}

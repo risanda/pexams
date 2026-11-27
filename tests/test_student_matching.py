@@ -107,3 +107,31 @@ def test_moodle_columns_resolve_localised_headers():
     assert find_column(cols, "Calificación", "grade") == "Qualificació"
     assert find_column(cols, None, "feedback") == "Comentaris de retroacció."
     assert find_column(cols, "", "name") is None and find_column(cols, None, "status") is None
+
+
+def test_match_scanned_students_matches_the_user_part_of_an_email(tmp_path):
+    # Sheets made with --id-suffix @alumni.example.edu ask only for the user part of the address.
+    roster = tmp_path / "roster.csv"
+    roster.write_text(
+        "Número de ID,Nombre,Dirección de correo\n"
+        "12345678A,Ana Pérez Gil,anpegi@alumni.example.edu\n"
+        "87654321B,Juan López Martín,julomar@alumni.example.edu\n"
+        "11223344C,Luis García Cano,lugaca@alumni.example.edu\n",
+        encoding="utf-8",
+    )
+
+    matches = match_scanned_students(
+        [
+            {"scanned_id": "scan_1", "ocr_student_id": "JULOMAR", "ocr_student_name": ""},
+            {"scanned_id": "scan_2", "ocr_student_id": "ANPEG1", "ocr_student_name": ""},
+            {"scanned_id": "scan_3", "ocr_student_id": "lugaca@alumni.example.edu", "ocr_student_name": ""},
+        ],
+        roster_csv=str(roster),
+        id_column="Número de ID",
+        name_column="Nombre",
+        output_csv=str(tmp_path / "student_matches.csv"),
+    )
+
+    assert [(m.roster_student_id, m.match_type) for m in matches] == [
+        ("87654321B", "id-exact"), ("12345678A", "id-fuzzy"), ("11223344C", "id-exact"),
+    ]

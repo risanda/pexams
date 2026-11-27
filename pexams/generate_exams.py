@@ -1,5 +1,6 @@
 """Exam PDF generation: HTML for the answer sheet and question pages, rendered and paginated
 with Playwright, plus the per-model question files and open-answer box positions."""
+import html
 import json
 import logging
 import os
@@ -61,7 +62,7 @@ def _answer_sheet_header_elements(layout_data, exam_model: int, exam_title: str,
 
 
 def _student_box_elements(layout_data, selected_lang: dict) -> List[str]:
-    """Labelled name, ID and signature boxes."""
+    """Labelled name, ID and signature boxes, and the ID suffix (``id_suffix``) after the ID box."""
     elements = []
     for label_class, label_pos, label_key, box_class, box in (
         ("student-name-label", layout_data.student_name_label, "name", "student-name-box", layout_data.student_name_box),
@@ -71,7 +72,19 @@ def _student_box_elements(layout_data, selected_lang: dict) -> List[str]:
     ):
         elements.append(f'<div class="{label_class}" style="{_abs_style(*label_pos)}"><b>{selected_lang[label_key]}</b></div>')
         elements.append(f'<div class="{box_class}" style="{_box_style(box)}"></div>')
+    if selected_lang.get("id_suffix"):
+        box = layout_data.student_id_box
+        height = box.bottom_right[1] - box.top_left[1]
+        style = _abs_style(box.bottom_right[0] + 1.5, box.top_left[1], height=height) + f" line-height: {height}mm;"
+        elements.append(f'<div class="student-id-suffix" style="{style}">{selected_lang["id_suffix"]}</div>')
     return elements
+
+
+def sheet_labels(id_label: Optional[str] = None, id_suffix: Optional[str] = None,
+                 signature_label: Optional[str] = None) -> dict:
+    """Overrides of the student-box labels of the answer sheet, HTML-escaped, for ``_generate_answer_sheet_html``."""
+    labels = {"id": id_label, "id_suffix": id_suffix, "signature": signature_label}
+    return {key: html.escape(value) for key, value in labels.items() if value}
 
 
 def _instructions_element(layout_data, selected_lang: dict) -> str:
@@ -128,14 +141,17 @@ def _generate_answer_sheet_html(
     exam_date: Optional[str],
     lang: str = "en",
     header_only: bool = False,
+    labels: Optional[dict] = None,
 ) -> str:
     """Generates the pure HTML for the answer sheet with absolutely positioned elements.
 
     With ``header_only`` only the title, model box and student fields are returned (no
     instructions or answer grid), at the same coordinates as on the answer sheet, so they
     can be placed at the top of the first question page and still be read by the corrector.
+
+    ``labels`` (see ``sheet_labels``) overrides the printed labels of ``lang``.
     """
-    selected_lang = LANG_STRINGS.get(lang, LANG_STRINGS["en"])
+    selected_lang = {**LANG_STRINGS.get(lang, LANG_STRINGS["en"]), **(labels or {})}
     layout_data = layout.get_answer_sheet_layout(questions)
 
     html_elements = _answer_sheet_header_elements(layout_data, exam_model, exam_title, exam_course, exam_date, selected_lang)
@@ -372,7 +388,8 @@ def _shuffle_model_options(model_questions: List[PexamQuestion]) -> None:
 
 def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_title: str, exam_course: Optional[str],
                exam_date: Optional[str], lang: str, css_content: str, font_size: str, column_class: str,
-               custom_header_html: str, print_points: bool, markdown_asset_base_dir: Optional[str]) -> str:
+               custom_header_html: str, print_points: bool, markdown_asset_base_dir: Optional[str],
+               labels: Optional[dict] = None) -> str:
     """The complete HTML document of one exam model."""
     model_mc_questions = [q for q in model_questions if q.is_multiple_choice]
     # Without multiple-choice questions there is nothing to mark on an answer sheet: the
@@ -382,7 +399,7 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
     header_on_first_page = not model_mc_questions
     answer_sheet_html = _generate_answer_sheet_html(
         model_mc_questions, model_number, exam_title=exam_title, exam_course=exam_course, exam_date=exam_date,
-        lang=lang, header_only=header_on_first_page,
+        lang=lang, header_only=header_on_first_page, labels=labels,
     )
     if header_on_first_page:
         first_page_header_html = answer_sheet_html
@@ -497,6 +514,9 @@ def generate_exams(
     mc_total_points: Optional[float] = None,
     fill_answer_space: bool = False,
     show_points: str = "auto",
+    id_label: Optional[str] = None,
+    id_suffix: Optional[str] = None,
+    signature_label: Optional[str] = None,
 ):
     """
     Generates exam PDFs from a list of questions using Playwright.
@@ -513,6 +533,12 @@ def generate_exams(
     ``always``, ``never``, or ``auto`` (default), which prints them only when the exam has
     open-answer questions or questions of different value. The printed value is the
     question's own ``points`` (after ``mc_total_points``), not rescaled to any total.
+
+    id_label, signature_label: Printed labels of the student-ID and signature boxes, instead of
+    those of ``lang``, to ask for something else in them (e.g. ``id_label="University e-mail"``).
+    Only the ID box is read when correcting; the signature box is never read.
+    id_suffix: Text printed right after the ID box, e.g. ``@alumni.uv.es`` to ask for the user
+    part of an e-mail address. The corrector matches that against the e-mail column of the roster.
     """
     logging.info("Starting pexams PDF generation.")
     questions_list = _load_questions(questions)
@@ -520,6 +546,7 @@ def generate_exams(
         return
     _check_and_scale_mc_points(questions_list, mc_total_points)
     print_points = _should_show_points(questions_list, show_points)
+    labels = sheet_labels(id_label, id_suffix, signature_label)
 
     logging.info(f"Loaded {len(questions_list)} questions.")
     logging.info(f"Exams will be output to: {output_dir}")
@@ -562,7 +589,7 @@ def generate_exams(
         with open(html_filepath, "w", encoding="utf-8") as f:
             f.write(_exam_html(model_questions, i, exam_title, exam_course, exam_date, lang, css_content, font_size,
                                COLUMN_CLASSES.get(columns, ""), custom_header_html, print_points,
-                               markdown_asset_base_dir))
+                               markdown_asset_base_dir, labels))
         logging.info(f"Generated HTML for exam model {i}: {html_filepath}")
 
         try:
