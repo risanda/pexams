@@ -32,6 +32,15 @@ class StudentMatch:
         return bool(self.roster_student_id and self.roster_student_name)
 
 
+def _id_forms(value) -> List[str]:
+    """The normalized roster value and, for an e-mail address, its normalized user part."""
+    forms = [normalize_student_id(value)]
+    text = str(value or "").strip()
+    if "@" in text:
+        forms.append(normalize_student_id(text.split("@", 1)[0]))
+    return forms
+
+
 def _best_id_match(
     ocr_student_id: str,
     candidates: Iterable[dict],
@@ -50,17 +59,19 @@ def _best_id_match(
             if column == name_column:
                 continue
 
-            normalized_value = normalize_student_id(value)
-            if len(normalized_value) < 4:
-                continue
+            # An e-mail address also matches its user part, for sheets that ask for it
+            # (``--id-suffix @university.edu``).
+            for normalized_value in _id_forms(value):
+                if len(normalized_value) < 4:
+                    continue
 
-            if normalized_value == normalized_ocr_id:
-                return candidate, "id-exact", 100.0
+                if normalized_value == normalized_ocr_id:
+                    return candidate, "id-exact", 100.0
 
-            score = levenshtein_ratio(normalized_ocr_id, normalized_value)
-            if score > best_score:
-                best_row = candidate
-                best_score = score
+                score = levenshtein_ratio(normalized_ocr_id, normalized_value)
+                if score > best_score:
+                    best_row = candidate
+                    best_score = score
 
     if best_row is not None and best_score >= threshold:
         return best_row, "id-fuzzy", best_score

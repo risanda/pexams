@@ -49,7 +49,7 @@ h2 { font-size: 12pt; }
     height: 267mm; /* A4 height minus margins */
 }
 
-.exam-info, .student-name-label, .student-id-label, .student-signature-label {
+.exam-info, .student-name-label, .student-id-label, .student-signature-label, .student-id-suffix {
     /* Shared styles for header text elements */
     font-size: 10pt;
     color: #333;
@@ -61,6 +61,10 @@ h2 { font-size: 12pt; }
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.student-id-suffix {
+    white-space: nowrap;
 }
 
 .student-info, .student-name, .student-id-grid {
