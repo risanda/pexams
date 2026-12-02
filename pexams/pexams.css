@@ -274,6 +274,19 @@ h2 { font-size: 12pt; }
     clear: both;
 }
 
+/* An image printed inside the box (a grid or axes to draw on), scaled to the box inside its padding. */
+.open-answer-box.has-background {
+    position: relative;
+}
+.open-answer-background {
+    position: absolute;
+    top: 3mm;
+    left: 3mm;
+    width: calc(100% - 6mm);
+    height: calc(100% - 6mm);
+    object-fit: contain;
+}
+
 .open-answer-line {
     height: 7mm;
     border-bottom: 1px solid #c7c7c7;
