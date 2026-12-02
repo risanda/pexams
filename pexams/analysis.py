@@ -4,7 +4,7 @@ import logging
 import os
 import textwrap
 from collections import Counter
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 
 import markdown
 import matplotlib
@@ -419,6 +419,20 @@ def _generate_stats_pdf(df, solutions_per_model, output_dir, mark_plot_path=None
         logging.error(f"Failed to convert report to PDF: {e}")
 
 
+def parse_void_list(q_str: Optional[str]) -> List[Union[int, str]]:
+    """Voided questions from a comma-separated string, in order and without repeats: question
+    numbers (``3``) as integers and question ids (``TF_000008``, the ``original_id``, the same in
+    every model) as strings. See ``voids_per_model`` for what a number means."""
+    items = []
+    for token in str(q_str or "").split(","):
+        token = token.strip()
+        if token:
+            item = int(token) if token.isdigit() else token
+            if item not in items:
+                items.append(item)
+    return items
+
+
 def parse_q_list(q_str: Optional[str]) -> List[int]:
     """Converts a comma-separated string of question numbers to a sorted list of unique integers."""
     if not q_str:
@@ -433,7 +447,7 @@ UNVOIDED_SCANS_DIR = ".unvoided"  # inside scanned_pages: sheets as drawn by a c
 
 
 def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model: Dict,
-                         voided_questions: List[int], lang: str = "en", model_choices: int = 0) -> int:
+                         voided_questions: List[Union[int, str]], lang: str = "en", model_choices: int = 0) -> int:
     """Redraw each student's annotated answer sheet (``<output_dir>/scanned_pages/<id>.png``) from
     what ``correction_results.csv`` says now: the answers (so a manual fix of a misread answer shows
     up), the ID and name read, and a grey line labelled e.g. "ANULADA" across voided questions.
@@ -478,7 +492,8 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
         student_id = str(row.get("student_id", ""))
         names = [n for n in dict.fromkeys([student_id, re.sub(r"[^A-Za-z0-9_-]+", "_", student_id).strip("_")]) if n]
         sheet_layout, solutions = model_data(str(row.get("model_id", "")))
-        voided = voids.get(str(row.get("model_id", "")), list(voided_questions or []))
+        voided = voids.get(str(row.get("model_id", "")),
+                           [v for v in voided_questions or [] if isinstance(v, int)])
 
         raw = next((os.path.join(raw_dir, f"{n}.png") for n in names if os.path.exists(os.path.join(raw_dir, f"{n}.png"))), None)
         if raw and sheet_layout is not None:
@@ -527,24 +542,40 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
 mark_voided_questions_on_scans = redraw_answer_sheets
 
 
-def voids_per_model(solutions_per_model: Dict, voided: List[int]) -> Dict[str, List[int]]:
-    """The voided question numbers in each model. The numbers are those of the reference model
-    (the first one, as in the statistics), and go to each model through ``original_id``, since
-    the models may order the questions differently. A question without ``original_id``, or a
-    model without it, keeps its number."""
+def _original_id(q_data) -> Optional[str]:
+    if isinstance(q_data, dict) and q_data.get('original_id') is not None:
+        return str(q_data['original_id'])
+    return None
+
+
+def voids_per_model(solutions_per_model: Dict, voided: List[Union[int, str]]) -> Dict[str, List[int]]:
+    """The voided question numbers in each model.
+
+    A void is a question id (its ``original_id``, the same in every model) or a number, which is
+    that of the reference model (the first one, as in the statistics): the models may order the
+    questions differently, and a void goes to each model through ``original_id``. A number whose
+    question has no ``original_id`` keeps its number in every model; an id that no model has is
+    left out (``unknown_void_ids`` lists them)."""
+    voided = list(voided or [])
     if not voided or not solutions_per_model:
-        return {model_id: list(voided or []) for model_id in (solutions_per_model or {})}
+        return {model_id: [v for v in voided if isinstance(v, int)] for model_id in (solutions_per_model or {})}
     ref = solutions_per_model[sorted(solutions_per_model.keys())[0]]
-
-    def original(q_data):
-        return str(q_data['original_id']) if isinstance(q_data, dict) and q_data.get('original_id') is not None else None
-
-    originals = {q_id: original(ref[q_id]) if q_id in ref else None for q_id in voided}
+    targets = []  # ('id', original id) or ('number', number)
+    for v in voided:
+        original = _original_id(ref.get(v)) if isinstance(v, int) else str(v)
+        targets.append(('id', original) if original is not None else ('number', v))
     result = {}
     for model_id, solutions in solutions_per_model.items():
-        number_of = {original(q): q_id for q_id, q in solutions.items() if original(q) is not None}
-        result[model_id] = sorted(number_of.get(originals[q_id], q_id) for q_id in voided)
+        number_of = {_original_id(q): q_id for q_id, q in solutions.items() if _original_id(q) is not None}
+        numbers = [number_of.get(value) if kind == 'id' else value for kind, value in targets]
+        result[model_id] = sorted({n for n in numbers if n is not None})
     return result
+
+
+def unknown_void_ids(solutions_per_model: Dict, voided: List[Union[int, str]]) -> List[str]:
+    """The voids given as ids that are not the ``original_id`` of any question."""
+    known = {_original_id(q) for solutions in (solutions_per_model or {}).values() for q in solutions.values()}
+    return [v for v in voided or [] if isinstance(v, str) and v not in known]
 
 
 def _score_student(row, model_solutions: dict, void_q_list: List[int], void_q_nicely_list: List[int],
@@ -706,8 +737,11 @@ def analyze_results(
         logging.error("Error: 'score' column not found in CSV. Cannot perform analysis.")
         return
 
-    void_q_list = parse_q_list(void_questions_str)
-    void_q_nicely_list = parse_q_list(void_questions_nicely_str)
+    void_q_list = parse_void_list(void_questions_str)
+    void_q_nicely_list = parse_void_list(void_questions_nicely_str)
+    unknown = unknown_void_ids(solutions_per_model, void_q_list + void_q_nicely_list)
+    if unknown:
+        logging.warning("Voided question ids that no question has (left out): %s", ", ".join(unknown))
     if void_q_list:
         logging.info(f"Voiding questions (will be removed for all students): {void_q_list}")
     if void_q_nicely_list:
@@ -716,7 +750,7 @@ def analyze_results(
 
     # Keep the annotated answer sheets (shown to students) consistent with the voids.
     sheets = redraw_answer_sheets(output_dir, df, solutions_per_model,
-                                  sorted(set(void_q_list) | set(void_q_nicely_list)), lang=lang,
+                                  list(dict.fromkeys(void_q_list + void_q_nicely_list)), lang=lang,
                                   model_choices=read_model_choices(exam_dir) if exam_dir else 0)
     if sheets:
         logging.info("Redrew %d annotated answer sheet(s) from correction_results.csv.", sheets)

@@ -46,3 +46,30 @@ def test_statistics_and_voids_follow_original_id():
 
     assert analysis.voids_per_model(solutions, [3]) == {"1": [3], "2": [1]}
     assert analysis.voids_per_model(solutions, []) == {"1": [], "2": []}
+
+
+def test_voids_by_id_and_by_number_of_model_1():
+    solutions = {"1": _model([1, 2, 3]), "2": _model([3, 1, 2], correct_first=False)}
+    # By id: the same question in both models, whatever its number
+    assert analysis.voids_per_model(solutions, ["3"]) == {"1": [3], "2": [1]}
+    # Numbers are those of model 1; ids and numbers can be mixed, without repeats
+    assert analysis.voids_per_model(solutions, [1, "2"]) == {"1": [1, 2], "2": [2, 3]}
+    assert analysis.voids_per_model(solutions, [3, "3"]) == {"1": [3], "2": [1]}
+    # An id that no question has is left out, and reported
+    assert analysis.voids_per_model(solutions, ["Q_X"]) == {"1": [], "2": []}
+    assert analysis.unknown_void_ids(solutions, [2, "Q_X", "1"]) == ["Q_X"]
+
+
+def test_parse_void_list():
+    assert analysis.parse_void_list("3, TF_000008,3,,7") == [3, "TF_000008", 7]
+    assert analysis.parse_void_list(None) == []
+
+
+def test_marks_with_a_void_by_id():
+    solutions = {"1": _model([1, 2, 3]), "2": _model([3, 1, 2], correct_first=False)}
+    # Model 2: number 1 is question 3 (right answer B), numbers 2 and 3 are questions 1 and 2.
+    df = pd.DataFrame([{"model_id": 1, "answer_1": "A", "answer_2": "A", "answer_3": "B"},
+                       {"model_id": 2, "answer_1": "A", "answer_2": "B", "answer_3": "B"}])
+    analysis._add_marks(df, solutions, 3.0, ["3"], [], 0.0)
+    assert list(df["max_score_adjusted"]) == [2.0, 2.0]
+    assert list(df["score_adjusted"]) == [2.0, 2.0]
