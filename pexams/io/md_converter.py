@@ -188,44 +188,10 @@ class MarkdownQuestion:
     question_type: str
     text: str
     options: List[str] = field(default_factory=list)  # multiple choice, correct one first
-    # None: the options are shuffled. Otherwise (``shuffle=false``) they keep the written order,
-    # and the correct one, options[0], is printed at this 0-based position.
-    correct_position: Optional[int] = None
     explanation: Optional[str] = None
     expected_answer: Optional[str] = None
     rubric: Optional[str] = None
     answer_area: PexamAnswerArea = field(default_factory=PexamAnswerArea)
-
-
-def options_in_print_order(options: List[str], correct_position: Optional[int]) -> List[str]:
-    """The options, correct one first, in the order they are written and printed.
-
-    With ``correct_position`` None (shuffled options) that is the same list; otherwise the
-    correct one goes to its fixed position and the others keep their relative order.
-    """
-    if correct_position is None or not options:
-        return list(options)
-    rest = list(options[1:])
-    return rest[:correct_position] + [options[0]] + rest[correct_position:]
-
-
-def correct_letter(position: int) -> str:
-    """0 -> 'A', 1 -> 'B', ...: the value of the ``correct`` attribute."""
-    return chr(ord("A") + position)
-
-
-def _parse_correct_attr(value: Optional[str], num_options: int) -> Optional[int]:
-    """0-based position from ``correct=C`` (a letter) or ``correct=3`` (1-based); None if invalid."""
-    if value is None:
-        return 0
-    value = value.strip()
-    if len(value) == 1 and value.isalpha():
-        position = ord(value.upper()) - ord("A")
-    elif value.isdigit():
-        position = int(value) - 1
-    else:
-        return None
-    return position if 0 <= position < num_options else None
 
 
 def _take_leading_image(content_lines: List[str]) -> Tuple[Optional[str], List[str]]:
@@ -304,22 +270,9 @@ def parse_questions_markdown(content: str) -> List[MarkdownQuestion]:
         if not options:
             continue
 
-        correct_position = None
-        if not _parse_bool_attr(attrs, "shuffle", True):
-            correct_position = _parse_correct_attr(attrs.get("correct"), len(options))
-            if correct_position is None:
-                logging.warning(f"Question ID '{question_id}': correct={attrs.get('correct')} is not one of its "
-                                f"{len(options)} options (a letter A, B... or a number 1, 2...). Skipping.")
-                continue
-            options = [options[correct_position]] + options[:correct_position] + options[correct_position + 1:]
-        elif "correct" in attrs:
-            logging.warning(f"Question ID '{question_id}': 'correct' only applies with shuffle=false; "
-                            "the first option is the correct one.")
-
         questions.append(MarkdownQuestion(
             id=question_id, attrs=attrs, question_type=question_type,
             text=_with_image_below("\n".join(content_lines[:first_answer_idx]).strip(), image_below), options=options,
-            correct_position=correct_position,
             explanation="\n".join(explanation_lines).strip() or None,
         ))
     return questions
@@ -364,14 +317,11 @@ def load_questions_from_md(path: str) -> List[PexamQuestion]:
                 **common,
             ))
         else:
-            # parsed.options has the correct answer first; with shuffle=false it is printed at its position.
-            position = parsed.correct_position or 0
-            options = [PexamOption(text=text, is_correct=i == position)
-                       for i, text in enumerate(options_in_print_order(parsed.options, parsed.correct_position))]
+            # First answer is correct, the rest are distractors.
+            options = [PexamOption(text=text, is_correct=i == 0) for i, text in enumerate(parsed.options)]
             questions.append(PexamQuestion(
                 question_type="multiple_choice",
                 options=options,
-                shuffle_options=parsed.correct_position is None,
                 explanation=parsed.explanation,
                 **common,
             ))
@@ -392,10 +342,6 @@ def save_questions_to_md(questions: List[PexamQuestion], output_file: str):
                 attrs.append(f"type={q.question_type}")
             if q.points != 1.0:
                 attrs.append(f"points={q.points:g}")
-            if q.is_multiple_choice and not q.shuffle_options:
-                attrs.append("shuffle=false")
-                if q.correct_answer_index:
-                    attrs.append(f"correct={correct_letter(q.correct_answer_index)}")
             if q.font_size:
                 attrs.append(f"font_size={q.font_size}")
             if q.is_open_answer:
@@ -418,13 +364,15 @@ def save_questions_to_md(questions: List[PexamQuestion], output_file: str):
                 f.write("\n")
                 continue
             
-            # Options: the correct one first, or in their fixed order (its position is in 'correct=')
-            if q.shuffle_options:
-                correct_opt = next((o for o in q.options if o.is_correct), None)
-                ordered = ([correct_opt] if correct_opt else []) + [o for o in q.options if not o.is_correct]
-            else:
-                ordered = list(q.options)
-            for opt in ordered:
+            # Options (First one is correct)
+            # Find correct option
+            correct_opt = next((o for o in q.options if o.is_correct), None)
+            other_opts = [o for o in q.options if not o.is_correct]
+            
+            if correct_opt:
+                f.write(f" * {correct_opt.text}\n")
+            
+            for opt in other_opts:
                 f.write(f" * {opt.text}\n")
                 
             # Explanation

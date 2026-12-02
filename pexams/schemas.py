@@ -29,7 +29,6 @@ class PexamQuestion(BaseModel):
     text: str
     points: float = Field(1.0, gt=0, description="Maximum points assigned to this question.")
     options: List[PexamOption] = Field(default_factory=list)
-    shuffle_options: bool = Field(True, description="False prints the options in their stored order in every model, e.g. 'Figure A' to 'Figure D' for a figure with panels A-D.")
     image_source: Optional[str] = Field(None, description="Legacy: an image shown below the text. It is moved into the text as an ordinary Markdown image when the question is created; put images in the text instead.")
     max_image_width: Optional[str] = Field(None, description="Maximum width of every image in the question (e.g., '100px', '50%').")
     max_image_height: Optional[str] = Field(None, description="Maximum height of every image in the question (e.g., '100px', '50%').")

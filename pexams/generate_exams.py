@@ -388,12 +388,9 @@ def _custom_header_html(custom_header: Optional[Union[str, Path]], markdown_asse
 
 
 def _shuffle_model_options(model_questions: List[PexamQuestion]) -> None:
-    """Shuffle the options of each multiple-choice question (in place) and keep its correct one marked.
-
-    Questions with ``shuffle_options`` False keep their order in every model.
-    """
+    """Shuffle the options of each multiple-choice question (in place) and keep its correct one marked."""
     for q in model_questions:
-        if q.is_multiple_choice and q.shuffle_options and q.options and q.correct_answer_index is not None:
+        if q.is_multiple_choice and q.options and q.correct_answer_index is not None:
             original_correct_option = q.options[q.correct_answer_index]
             utils.shuffle_options_for_question(q)
             try:
