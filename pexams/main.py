@@ -104,10 +104,12 @@ def add_correct_arguments(parser: argparse.ArgumentParser, defaults: Optional[di
     parser.add_argument("--exam-dir", type=str, required=d["exam_dir"] is None, default=d["exam_dir"],
                         help="Directory with the exam models and solutions (the output of 'generate').")
     parser.add_argument("--void-questions", type=str, default=d["void_questions"],
-                        help="Comma-separated list of question numbers to remove from score calculation (e.g., '3,4').")
+                        help="Comma-separated list of questions to remove from score calculation: question ids (the\n"
+                             "'## id' of the source, the same in every model) or numbers, those of model 1 when the models\n"
+                             "order the questions differently (e.g., '3,4' or 'Q_000008').")
     parser.add_argument("--void-questions-nicely", type=str, default=d["void_questions_nicely"],
-                        help="Comma-separated list of question IDs to void 'nicely'. If correct, it counts. "
-                             "If incorrect, it's removed from the total score calculation for that student.")
+                        help="Comma-separated list of questions to void 'nicely', as in --void-questions. If correct, it\n"
+                             "counts. If incorrect, it's removed from the total score calculation for that student.")
     parser.add_argument("--input-csv", type=str, default=d["input_csv"],
                         help="Class list (CSV/TSV/XLSX) to match the students to and fill with marks.")
     parser.add_argument("--id-column", type=str, default=d["id_column"], help="Column of --input-csv with the student IDs.")
