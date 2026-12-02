@@ -219,6 +219,13 @@ def question_image_limits(question, default_width_px: Optional[int] = None,
 MARKDOWN_IMAGE_RE = re.compile(r'!\[([^\]]*)\]\(([^)\s]+)\)')
 
 
+def absolute_media_path(path: str, base_dir: Optional[str]) -> str:
+    """A relative media path as an absolute file URI against ``base_dir`` (others unchanged)."""
+    if not path or not base_dir or not _is_relative_media_path(path):
+        return path
+    return Path(os.path.normpath(os.path.join(os.path.abspath(base_dir), path))).as_uri()
+
+
 def absolute_markdown_images(text: Optional[str], base_dir: Optional[str]) -> Optional[str]:
     """Make the relative paths of the Markdown images in ``text`` absolute file URIs (for files read elsewhere)."""
     if not text or not base_dir:
@@ -228,8 +235,7 @@ def absolute_markdown_images(text: Optional[str], base_dir: Optional[str]) -> Op
         path = match.group(2)
         if not _is_relative_media_path(path):
             return match.group(0)
-        path = Path(os.path.normpath(os.path.join(os.path.abspath(base_dir), path)))
-        return f"![{match.group(1)}]({path.as_uri()})"  # a file URI: no spaces to break the Markdown
+        return f"![{match.group(1)}]({absolute_media_path(path, base_dir)})"  # a file URI: no spaces to break the Markdown
 
     return MARKDOWN_IMAGE_RE.sub(repl, text)
 

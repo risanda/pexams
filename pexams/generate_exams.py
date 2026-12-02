@@ -1,5 +1,6 @@
 """Exam PDF generation: HTML for the answer sheet and question pages, rendered and paginated
 with Playwright, plus the per-model question files and open-answer box positions."""
+import html
 import json
 import logging
 import os
@@ -10,7 +11,7 @@ from typing import List, Optional, Union
 from pypdf import PdfReader, PdfWriter
 
 from pexams import layout, utils
-from pexams.markdown_render import absolute_markdown_images, limit_image_size as _limit_image_size, render_markdown as _render_markdown, resolve_relative_media_uris as _resolve_relative_media_uris
+from pexams.markdown_render import absolute_markdown_images, absolute_media_path, limit_image_size as _limit_image_size, render_markdown as _render_markdown, resolve_relative_media_uris as _resolve_relative_media_uris
 from pexams.pdf_render import MATHJAX_ARITHMATEX_CONFIG, PlaywrightError, head_assets, html_to_pdf
 from pexams.print_layout import (
     PRINT_CONTENT_WIDTH_MM, PX_PER_MM_CSS, extract_open_answer_area_metadata,
@@ -224,10 +225,14 @@ def _generate_questions_markdown(
             # Fractional lines only enlarge the box; guide lines are drawn for whole lines.
             line_count = max(1, int(q.answer_area.lines))
             fixed_height_attr = ' data-fixed-height="true"' if q.answer_area.height_mm is not None else ""
+            box_class = "open-answer-box has-background" if q.answer_area.background else "open-answer-box"
             md_parts.append(
-                f'<div class="open-answer-box" data-question-id="{q.id}" '
+                f'<div class="{box_class}" data-question-id="{q.id}" '
                 f'data-lines="{q.answer_area.lines:g}"{fixed_height_attr} style="{height_style}">'
             )
+            if q.answer_area.background:
+                # Relative paths are resolved like the images of the text (against the questions file).
+                md_parts.append(f'<img class="open-answer-background" src="{html.escape(q.answer_area.background, quote=True)}" alt="">')
             if q.answer_area.show_lines:
                 for _ in range(line_count):
                     md_parts.append('<div class="open-answer-line"></div>')
@@ -548,6 +553,8 @@ def generate_exams(
             q.explanation = absolute_markdown_images(q.explanation, markdown_asset_base_dir)
             for option in q.options:
                 option.text = absolute_markdown_images(option.text, markdown_asset_base_dir)
+            if q.answer_area.background:
+                q.answer_area.background = absolute_media_path(q.answer_area.background, markdown_asset_base_dir)
 
         questions_json_path = os.path.join(output_dir, f"exam_model_{i}_questions.json")
         with open(questions_json_path, "w", encoding="utf-8") as f:

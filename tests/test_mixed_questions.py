@@ -213,6 +213,42 @@ def test_question_markdown_can_render_optional_writing_lines():
     assert html.count('class="open-answer-line"') == 5
 
 
+def test_question_markdown_prints_a_background_image_inside_the_box():
+    question = PexamQuestion(
+        id=3,
+        question_type="open_answer",
+        text="Draw the asymptotic Bode magnitude plot.",
+        answer_area={"lines": 10, "height_mm": 80, "background": "grids/bode.svg"},
+    )
+
+    html = _generate_questions_markdown([question])
+
+    assert 'class="open-answer-box has-background"' in html
+    assert '<img class="open-answer-background" src="grids/bode.svg" alt="">' in html
+    assert 'height: 80.0mm;' in html
+
+
+def test_markdown_reads_and_writes_the_answer_box_background(tmp_path):
+    md_path = tmp_path / "questions.md"
+    md_path.write_text(
+        "## bode {type=open height_mm=80 background=grids/bode.svg}\n"
+        "Draw the magnitude.\n\n"
+        "## phase {type=open}\n"
+        "Draw the phase.\n\n"
+        "**Answer area:**\n"
+        "lines: 6, background: grids/phase.svg\n",
+        encoding="utf-8",
+    )
+
+    questions = load_questions_from_md(str(md_path))
+    assert questions[0].answer_area.background == "grids/bode.svg"
+    assert questions[1].answer_area.background == "grids/phase.svg"
+
+    out = tmp_path / "out.md"
+    save_questions_to_md(questions, str(out))
+    assert [q.answer_area.background for q in load_questions_from_md(str(out))] == ["grids/bode.svg", "grids/phase.svg"]
+
+
 def test_question_markdown_renders_per_question_font_size():
     question = PexamQuestion(
         id=1,

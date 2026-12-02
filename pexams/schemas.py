@@ -14,6 +14,7 @@ class PexamAnswerArea(BaseModel):
     lines: float = Field(8, ge=1, description="Approximate number of answer lines to reserve (may be fractional, e.g. 8.5).")
     height_mm: Optional[float] = Field(None, gt=0, description="Exact answer box height in millimeters.")
     show_lines: bool = Field(False, description="Draw horizontal writing guide lines inside the answer box.")
+    background: Optional[str] = Field(None, description="Image printed inside the answer box and scaled to fill it, e.g. a grid or labelled axes to draw on. A path relative to the questions file, like the images of the text.")
 
 class PexamQuestion(BaseModel):
     """

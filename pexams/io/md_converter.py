@@ -163,10 +163,12 @@ def _split_open_answer_sections(lines: List[str]) -> Tuple[str, Optional[str], O
 
 
 def _parse_answer_area(attrs: dict, answer_area_text: Optional[str]) -> PexamAnswerArea:
-    """Answer box size from the header attributes, overridden by an '**Answer area:**' section."""
+    """Answer box size (and background image) from the header attributes, overridden by an
+    '**Answer area:**' section."""
     answer_lines = _parse_float_attr(attrs, "lines", 8) or 8
     height_mm = _parse_float_attr(attrs, "height_mm")
     show_lines = _parse_bool_attr(attrs, "show_lines", False)
+    background = attrs.get("background") or None
     if answer_area_text:
         line_match = re.search(r'lines\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)', answer_area_text, flags=re.IGNORECASE)
         if line_match:
@@ -177,7 +179,10 @@ def _parse_answer_area(attrs: dict, answer_area_text: Optional[str]) -> PexamAns
         show_lines_match = re.search(r'show_lines\s*[:=]\s*(true|false|yes|no|1|0|on|off)', answer_area_text, flags=re.IGNORECASE)
         if show_lines_match:
             show_lines = _parse_bool_attr({"show_lines": show_lines_match.group(1)}, "show_lines", show_lines)
-    return PexamAnswerArea(lines=answer_lines, height_mm=height_mm, show_lines=show_lines)
+        background_match = re.search(r'background\s*[:=]\s*(\S+)', answer_area_text, flags=re.IGNORECASE)
+        if background_match:
+            background = background_match.group(1).strip('"\'')
+    return PexamAnswerArea(lines=answer_lines, height_mm=height_mm, show_lines=show_lines, background=background)
 
 
 @dataclass
@@ -350,6 +355,8 @@ def save_questions_to_md(questions: List[PexamQuestion], output_file: str):
                     attrs.append("show_lines=true")
                 if q.answer_area.height_mm is not None:
                     attrs.append(f"height_mm={q.answer_area.height_mm:g}")
+                if q.answer_area.background:
+                    attrs.append(f"background={q.answer_area.background}")
             attr_text = f" {{{' '.join(attrs)}}}" if attrs else ""
             f.write(f"## {q.id}{attr_text}\n")
             

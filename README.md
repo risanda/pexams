@@ -185,6 +185,13 @@ Regularization discourages overly complex models and can reduce overfitting.
 2 points for model complexity, 1 for overfitting/generalization, 1 for train/validation contrast.
 ```
 
+An open-answer box can carry an image printed inside it, such as a grid or labelled axes for the student to draw on: `background=grid.svg` in the header (or `background: grid.svg` in an `**Answer area:**` section), with the path relative to the questions file like the images of the text. The image is scaled to fill the box, keeping its proportions, so give the box a `height_mm` that matches the image. The grid is printed in the scan, so the crop graded by `pevaluate exam-open` shows the drawing on its axes.
+
+```markdown
+## bode {type=open points=1 height_mm=80 background=figures/bode_grid.svg}
+Draw the asymptotic Bode magnitude plot of $H(s) = \frac{10\,s}{s+1}$ on the grid.
+```
+
 If an exam has no multiple-choice questions, there is nothing to mark on an answer sheet: the student header (title, model, ID, name and signature) is printed at the top of the first question page instead, which saves the answer sheet and the blank page after it. The header keeps the answer-sheet coordinates, so correction works in the same way.
 
 Questions are laid out page by page with any number of columns (`--columns 1|2|3`): a question or open-answer box never crosses a page break, and every page carries its own four fiducial markers.
