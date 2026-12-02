@@ -169,6 +169,17 @@ def _get_translated_answers(df, solutions_per_model):
         if 'options' in q_data:
             option_text_to_ref_idx[q_id] = {opt['text']: i for i, opt in enumerate(q_data['options'])}
 
+    # The models may order the questions differently: a question is matched to the reference
+    # model by its `original_id`, and by its number when it has none.
+    ref_id_by_original = {str(q_data.get('original_id')): q_id for q_id, q_data in ref_solutions.items()
+                          if q_data.get('original_id') is not None}
+
+    def ref_question_id(model_solutions, q_id):
+        original_id = model_solutions[q_id].get('original_id')
+        if original_id is not None and str(original_id) in ref_id_by_original:
+            return ref_id_by_original[str(original_id)]
+        return q_id
+
     all_answers_translated = []
     for _, row in df.iterrows():
         model_id = str(row['model_id'])
@@ -198,8 +209,9 @@ def _get_translated_answers(df, solutions_per_model):
             if q_id not in current_model_solutions:
                 continue
             
+            ref_q_id = ref_question_id(current_model_solutions, q_id)
             if is_na:
-                all_answers_translated.append({'question_id': q_id, 'ref_answer_idx': 'NA'})
+                all_answers_translated.append({'question_id': ref_q_id, 'ref_answer_idx': 'NA'})
                 continue
 
             # Convert character answer to index (A=0, B=1, ...)
@@ -215,9 +227,9 @@ def _get_translated_answers(df, solutions_per_model):
                 continue
 
             # Find the corresponding index in the reference model
-            if q_id in option_text_to_ref_idx and chosen_option_text in option_text_to_ref_idx[q_id]:
-                ref_idx = option_text_to_ref_idx[q_id][chosen_option_text]
-                all_answers_translated.append({'question_id': q_id, 'ref_answer_idx': ref_idx})
+            if ref_q_id in option_text_to_ref_idx and chosen_option_text in option_text_to_ref_idx[ref_q_id]:
+                ref_idx = option_text_to_ref_idx[ref_q_id][chosen_option_text]
+                all_answers_translated.append({'question_id': ref_q_id, 'ref_answer_idx': ref_idx})
 
     return pd.DataFrame(all_answers_translated)
 
@@ -448,6 +460,7 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
     raw_dir, originals_dir = os.path.join(scans_dir, RAW_SHEETS_DIR), os.path.join(scans_dir, UNVOIDED_SCANS_DIR)
     label = LANG_STRINGS.get(lang, {}).get("voided") or "VOID"
     models, written = {}, 0
+    voids = voids_per_model(solutions_per_model, voided_questions)
 
     def model_data(model_id):
         if model_id not in models:
@@ -465,6 +478,7 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
         student_id = str(row.get("student_id", ""))
         names = [n for n in dict.fromkeys([student_id, re.sub(r"[^A-Za-z0-9_-]+", "_", student_id).strip("_")]) if n]
         sheet_layout, solutions = model_data(str(row.get("model_id", "")))
+        voided = voids.get(str(row.get("model_id", "")), list(voided_questions or []))
 
         raw = next((os.path.join(raw_dir, f"{n}.png") for n in names if os.path.exists(os.path.join(raw_dir, f"{n}.png"))), None)
         if raw and sheet_layout is not None:
@@ -480,7 +494,7 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
                 image, sheet_layout, model_id=str(row.get("model_id", "")),
                 student_name=str(row.get("ocr_student_name", "") or "") if pd.notna(row.get("ocr_student_name", "")) else "",
                 id_text=str(ocr_id) if pd.notna(ocr_id) and str(ocr_id) else student_id,
-                answers=answers, solutions=solutions, voided=voided_questions, void_label=label)
+                answers=answers, solutions=solutions, voided=voided, void_label=label)
             cv2.imwrite(os.path.join(scans_dir, os.path.basename(raw)), annotated)
             written += 1
             continue
@@ -492,7 +506,7 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
         if path is None or sheet_layout is None:
             continue
         original = os.path.join(originals_dir, os.path.basename(path))
-        if not voided_questions:
+        if not voided:
             if os.path.exists(original):
                 shutil.copyfile(original, path)
                 written += 1
@@ -503,7 +517,7 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
         image = cv2.imread(original)
         if image is None:
             continue
-        draw_void_marks(image, sheet_layout, voided_questions, label, PX_PER_MM)
+        draw_void_marks(image, sheet_layout, voided, label, PX_PER_MM)
         cv2.imwrite(path, image)
         written += 1
     return written
@@ -511,6 +525,26 @@ def redraw_answer_sheets(output_dir: str, df: pd.DataFrame, solutions_per_model:
 
 # Kept for callers of the first version (voids only).
 mark_voided_questions_on_scans = redraw_answer_sheets
+
+
+def voids_per_model(solutions_per_model: Dict, voided: List[int]) -> Dict[str, List[int]]:
+    """The voided question numbers in each model. The numbers are those of the reference model
+    (the first one, as in the statistics), and go to each model through ``original_id``, since
+    the models may order the questions differently. A question without ``original_id``, or a
+    model without it, keeps its number."""
+    if not voided or not solutions_per_model:
+        return {model_id: list(voided or []) for model_id in (solutions_per_model or {})}
+    ref = solutions_per_model[sorted(solutions_per_model.keys())[0]]
+
+    def original(q_data):
+        return str(q_data['original_id']) if isinstance(q_data, dict) and q_data.get('original_id') is not None else None
+
+    originals = {q_id: original(ref[q_id]) if q_id in ref else None for q_id in voided}
+    result = {}
+    for model_id, solutions in solutions_per_model.items():
+        number_of = {original(q): q_id for q_id, q in solutions.items() if original(q) is not None}
+        result[model_id] = sorted(number_of.get(originals[q_id], q_id) for q_id in voided)
+    return result
 
 
 def _score_student(row, model_solutions: dict, void_q_list: List[int], void_q_nicely_list: List[int],
@@ -563,12 +597,15 @@ def _add_marks(df: pd.DataFrame, solutions_per_model: Dict, max_score: float, vo
                void_q_nicely_list: List[int], penalty: float) -> None:
     """Add the recomputed scores, counts and 0-10 marks (``mark``, ``mark_clipped``) to ``df``."""
     rows = []
+    voids = voids_per_model(solutions_per_model, void_q_list)
+    voids_nicely = voids_per_model(solutions_per_model, void_q_nicely_list)
     for _, row in df.iterrows():
         model_id = str(row['model_id'])
         if model_id not in solutions_per_model:
             rows.append((0, max_score, 0, 0, 0))
         else:
-            rows.append(_score_student(row, solutions_per_model[model_id], void_q_list, void_q_nicely_list, penalty))
+            rows.append(_score_student(row, solutions_per_model[model_id], voids[model_id], voids_nicely[model_id],
+                                       penalty))
     columns = ['score_adjusted', 'max_score_adjusted', 'correct_count', 'incorrect_count', 'na_count']
     for index, column in enumerate(columns):
         df[column] = [r[index] for r in rows]
