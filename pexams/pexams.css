@@ -339,6 +339,25 @@ img.pexams-img-right {
     float: right;
     margin: 0.2em 0 0.5em 1em;
 }
+/* Options that are one image each: a 2 x 2 grid of panels, each with its letter. */
+.options-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 3mm;
+    row-gap: 1mm;
+}
+.options-grid .option-item {
+    margin-bottom: 0;
+}
+.options-grid .option-text {
+    min-width: 0;
+}
+.options-grid .option-text img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0;
+}
 
 /* Fenced code blocks: wrap long lines instead of overflowing the column. */
 .question-wrapper pre,

@@ -15,6 +15,7 @@ import pandas as pd  # noqa: E402
 from tabulate import tabulate  # noqa: E402
 
 from pexams import utils  # noqa: E402
+from pexams.markdown_render import is_image_only  # noqa: E402
 from pexams.pdf_render import html_document, html_to_pdf  # noqa: E402
 
 PASS_MARK = 5.0
@@ -257,8 +258,10 @@ def _save_answer_stats_csv(translated_df, solutions_per_model, output_dir):
             label = chr(ord('A') + i)
             count = q_counts.get(i, 0)
             row[f'option_{label}_count'] = int(count)
-            # Add option text for clarity
-            row[f'option_{label}_text'] = _truncate_text(opt['text'], width=50)
+            # Add option text for clarity. An image is kept whole: it has no spaces to shorten at,
+            # so every image option would become "..." and they could not be told apart.
+            text = opt['text']
+            row[f'option_{label}_text'] = text.strip() if is_image_only(text) else _truncate_text(text, width=50)
             
         stats_data.append(row)
         

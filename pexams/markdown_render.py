@@ -219,6 +219,11 @@ def question_image_limits(question, default_width_px: Optional[int] = None,
 MARKDOWN_IMAGE_RE = re.compile(r'!\[([^\]]*)\]\(([^)\s]+)\)')
 
 
+def is_image_only(text: Optional[str]) -> bool:
+    """True if ``text`` is a single Markdown image and nothing else (an option drawn as a panel)."""
+    return bool(text) and MARKDOWN_IMAGE_RE.fullmatch(text.strip()) is not None
+
+
 def absolute_markdown_images(text: Optional[str], base_dir: Optional[str]) -> Optional[str]:
     """Make the relative paths of the Markdown images in ``text`` absolute file URIs (for files read elsewhere)."""
     if not text or not base_dir:

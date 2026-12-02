@@ -10,7 +10,7 @@ from typing import List, Optional, Union
 from pypdf import PdfReader, PdfWriter
 
 from pexams import layout, utils
-from pexams.markdown_render import absolute_markdown_images, limit_image_size as _limit_image_size, render_markdown as _render_markdown, resolve_relative_media_uris as _resolve_relative_media_uris
+from pexams.markdown_render import absolute_markdown_images, is_image_only, limit_image_size as _limit_image_size, render_markdown as _render_markdown, resolve_relative_media_uris as _resolve_relative_media_uris
 from pexams.pdf_render import MATHJAX_ARITHMATEX_CONFIG, PlaywrightError, head_assets, html_to_pdf
 from pexams.print_layout import (
     PRINT_CONTENT_WIDTH_MM, PX_PER_MM_CSS, extract_open_answer_area_metadata,
@@ -233,7 +233,9 @@ def _generate_questions_markdown(
                     md_parts.append('<div class="open-answer-line"></div>')
             md_parts.append("</div>")
         else:
-            md_parts.append('<div class="options-block">')
+            # Options that are one image each (panels to choose from) go in a 2 x 2 grid.
+            grid = bool(q.options) and all(is_image_only(option.text) for option in q.options)
+            md_parts.append('<div class="options-block options-grid">' if grid else '<div class="options-block">')
             for i, option in enumerate(q.options):
                 option_label = chr(ord('A') + i)
                 # Convert option text to HTML, ensuring it's a single paragraph block
