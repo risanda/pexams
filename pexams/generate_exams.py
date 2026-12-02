@@ -600,15 +600,15 @@ def generate_exams(
         css_content = f.read()
     custom_header_html = _custom_header_html(custom_header, markdown_asset_base_dir)
 
-    # We work on a copy to avoid mutating the original list if it's reused
-    questions_shuffled = list(questions_list)
-    utils.shuffle_questions_list(questions_shuffled)
-
     generated_pdfs = []
     open_answer_areas = []
     for i in range(1, num_models + 1):
-        # Each model shuffles the options of its own copy of the (already shuffled) questions.
-        model_questions = deepcopy(questions_shuffled)
+        # Each model shuffles its own copy of the questions: the order (when a question seed
+        # was given; the global RNG goes on from one model to the next, so model 1 keeps the
+        # order a single shuffle gave) and the options. The questions JSON of every model keeps
+        # `original_id`, which the analysis uses to match a question across models.
+        model_questions = deepcopy(list(questions_list))
+        utils.shuffle_questions_list(model_questions)
         _shuffle_model_options(model_questions)
         for q in model_questions:  # the questions JSON is read from other folders (grading, reports)
             q.text = absolute_markdown_images(q.text, markdown_asset_base_dir)
