@@ -224,7 +224,9 @@ def test_question_markdown_prints_a_background_image_inside_the_box():
     html = _generate_questions_markdown([question])
 
     assert 'class="open-answer-box has-background"' in html
-    assert '<img class="open-answer-background" src="grids/bode.svg" alt="">' in html
+    assert '<img class="open-answer-background" src="grids/bode.svg" alt="" ' in html
+    # inline, so that the rule for images without their own size (width: auto) does not apply
+    assert 'style="width: calc(100% - 6mm); height: calc(100% - 6mm);"' in html
     assert 'height: 80.0mm;' in html
 
 

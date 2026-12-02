@@ -263,7 +263,12 @@ def _generate_questions_markdown(
             )
             if q.answer_area.background:
                 # Relative paths are resolved like the images of the text (against the questions file).
-                md_parts.append(f'<img class="open-answer-background" src="{html.escape(q.answer_area.background, quote=True)}" alt="">')
+                # The size goes inline: the rule for images without their own size (width: auto) would
+                # otherwise print it at its natural width, over the right border of the box.
+                md_parts.append(
+                    f'<img class="open-answer-background" src="{html.escape(q.answer_area.background, quote=True)}" alt="" '
+                    'style="width: calc(100% - 6mm); height: calc(100% - 6mm);">'
+                )
             if q.answer_area.show_lines:
                 for _ in range(line_count):
                     md_parts.append('<div class="open-answer-line"></div>')
