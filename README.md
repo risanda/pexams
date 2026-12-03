@@ -226,6 +226,8 @@ pexams generate <input_file> --to <format> --output-dir <path> [OPTIONS]
 - `--generate-fakes <int>`: Generates a number of simulated scans with fake answers for testing the correction process (default: 0).
 - `--generate-references`: If set, generates a reference scan with the correct answers marked for each model.
 - `--custom-header <str>`: Markdown string or path to a Markdown file to insert before the questions (e.g., instructions).
+- `--sheet-note <str>`: One more point at the end of the answer sheet's instructions box (Markdown), e.g. `"**Data:** mark the model and write your ID; a sheet without them is not corrected."`. The box is never read when correcting; keep the note short, since the box must end above the signature box.
+- `--no-incorrect-example`: Leave out the crossed-out "Incorrect" example box of the instructions box (the "Correct" one stays).
 - `--mc-total-points <float>`: Assign a total value to all multiple-choice questions and distribute it evenly. Do not combine this with per-question non-default MC points.
 - `--fill-answer-space`: Grow the open-answer boxes of each page so they use the free space left at its bottom. Boxes with an explicit `height_mm` keep their size.
 - `--show-points {auto,always,never}`: Print each question's points after its number, e.g. `[1.5 pt]` (`[1,5 pt]` with a decimal-comma `--lang`). `auto` (default) prints them only when the exam has open-answer questions or questions of different value; a test where every question is worth the same shows none. The printed value is the question's own `points` (after `--mc-total-points`), not rescaled, so choose points that add up to the total you announce.

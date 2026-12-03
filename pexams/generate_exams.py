@@ -74,10 +74,31 @@ def _student_box_elements(layout_data, selected_lang: dict) -> List[str]:
     return elements
 
 
-def _instructions_element(layout_data, selected_lang: dict) -> str:
-    """Marking instructions with a correct and a crossed-out example box."""
+def _sheet_note_html(note: Optional[str]) -> str:
+    """The extra point of the instructions box (``--sheet-note``), Markdown to inline HTML."""
+    if not note or not note.strip():
+        return ""
+    note_html = _render_markdown(note.strip())
+    if note_html.startswith("<p>") and note_html.endswith("</p>") and note_html.count("<p>") == 1:
+        note_html = note_html[3:-4]
+    return f"<li>{note_html}</li>"
+
+
+def _instructions_element(layout_data, selected_lang: dict, sheet_note: Optional[str] = None,
+                          incorrect_example: bool = True) -> str:
+    """Marking instructions with a correct and (unless ``incorrect_example`` is False) a
+    crossed-out example box, and ``sheet_note`` as one more point at the end.
+
+    The box is never read when correcting, so its content does not affect the correction; it
+    grows downwards from its position and must end above the signature label (60 mm), so a
+    long note is better with fewer lines elsewhere."""
     example_correct_html = '<div class="example-box correct"></div>'
     example_incorrect_html = '<div class="example-box incorrect"><div class="incorrect-line"></div></div>'
+    incorrect_html = f"""
+                <div class="instruction-example">
+                    <span>{selected_lang.get('instructions_example_incorrect', '')}</span>
+                    {example_incorrect_html}
+                </div>""" if incorrect_example else ""
 
     instructions_html = f"""
     <div class="instructions-box">
@@ -88,13 +109,10 @@ def _instructions_element(layout_data, selected_lang: dict) -> str:
                 <div class="instruction-example">
                     <span>{selected_lang.get('instructions_example_correct', '')}</span>
                     {example_correct_html}
-                </div>
-                <div class="instruction-example">
-                    <span>{selected_lang.get('instructions_example_incorrect', '')}</span>
-                    {example_incorrect_html}
-                </div>
+                </div>{incorrect_html}
             </li>
             <li>{selected_lang.get('instructions_corrections', '')}</li>
+            {_sheet_note_html(sheet_note)}
         </ul>
     </div>
     """
@@ -128,12 +146,17 @@ def _generate_answer_sheet_html(
     exam_date: Optional[str],
     lang: str = "en",
     header_only: bool = False,
+    sheet_note: Optional[str] = None,
+    incorrect_example: bool = True,
 ) -> str:
     """Generates the pure HTML for the answer sheet with absolutely positioned elements.
 
     With ``header_only`` only the title, model box and student fields are returned (no
     instructions or answer grid), at the same coordinates as on the answer sheet, so they
     can be placed at the top of the first question page and still be read by the corrector.
+
+    ``sheet_note`` and ``incorrect_example`` change the instructions box (see
+    ``_instructions_element``).
     """
     selected_lang = LANG_STRINGS.get(lang, LANG_STRINGS["en"])
     layout_data = layout.get_answer_sheet_layout(questions)
@@ -145,7 +168,7 @@ def _generate_answer_sheet_html(
         all_elements_html = "\n".join(html_elements)
         return f'<div class="first-page-header">\n{all_elements_html}\n</div>'
 
-    html_elements.append(_instructions_element(layout_data, selected_lang))
+    html_elements.append(_instructions_element(layout_data, selected_lang, sheet_note, incorrect_example))
     html_elements += _bubble_grid_elements(layout_data)
     all_elements_html = "\n".join(html_elements)
 
@@ -369,7 +392,8 @@ def _shuffle_model_options(model_questions: List[PexamQuestion]) -> None:
 
 def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_title: str, exam_course: Optional[str],
                exam_date: Optional[str], lang: str, css_content: str, font_size: str, column_class: str,
-               custom_header_html: str, print_points: bool, markdown_asset_base_dir: Optional[str]) -> str:
+               custom_header_html: str, print_points: bool, markdown_asset_base_dir: Optional[str],
+               sheet_note: Optional[str] = None, incorrect_example: bool = True) -> str:
     """The complete HTML document of one exam model."""
     model_mc_questions = [q for q in model_questions if q.is_multiple_choice]
     # Without multiple-choice questions there is nothing to mark on an answer sheet: the
@@ -379,7 +403,7 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
     header_on_first_page = not model_mc_questions
     answer_sheet_html = _generate_answer_sheet_html(
         model_mc_questions, model_number, exam_title=exam_title, exam_course=exam_course, exam_date=exam_date,
-        lang=lang, header_only=header_on_first_page,
+        lang=lang, header_only=header_on_first_page, sheet_note=sheet_note, incorrect_example=incorrect_example,
     )
     if header_on_first_page:
         first_page_header_html = answer_sheet_html
@@ -494,6 +518,8 @@ def generate_exams(
     mc_total_points: Optional[float] = None,
     fill_answer_space: bool = False,
     show_points: str = "auto",
+    sheet_note: Optional[str] = None,
+    incorrect_example: bool = True,
 ):
     """
     Generates exam PDFs from a list of questions using Playwright.
@@ -559,7 +585,7 @@ def generate_exams(
         with open(html_filepath, "w", encoding="utf-8") as f:
             f.write(_exam_html(model_questions, i, exam_title, exam_course, exam_date, lang, css_content, font_size,
                                COLUMN_CLASSES.get(columns, ""), custom_header_html, print_points,
-                               markdown_asset_base_dir))
+                               markdown_asset_base_dir, sheet_note, incorrect_example))
         logging.info(f"Generated HTML for exam model {i}: {html_filepath}")
 
         try:
