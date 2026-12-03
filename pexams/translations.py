@@ -16,7 +16,7 @@ LANG_STRINGS = {
         "name": "Nombre alumno", "id": "Nº identificación", "title": "Hoja de respuestas - Modelo", "course": "Curso", "date": "Fecha", "signature": "Firma",
         "instructions_title": "Instrucciones",
         "instructions_answers": "<b>Respuestas:</b> Rellene completamente la casilla.",
-        "instructions_corrections": "<b>Correcciones:</b> Use líquido corrector para borrar errores, cubriendo tanto la respuesta como los bordes de la casilla (no debe quedar nada visible).",
+        "instructions_corrections": "<b>Correcciones:</b> Use líquido corrector para borrar errores y, si procede, marque la nueva casilla correcta.",
         "instructions_example_correct": "Correcto:",
         "instructions_example_incorrect": "Incorrecto:",
         "model": "Modelo", "page_of": "Página {page} de {pages}"
