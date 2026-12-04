@@ -229,6 +229,7 @@ pexams generate <input_file> --to <format> --output-dir <path> [OPTIONS]
 - `--mc-total-points <float>`: Assign a total value to all multiple-choice questions and distribute it evenly. Do not combine this with per-question non-default MC points.
 - `--fill-answer-space`: Grow the open-answer boxes of each page so they use the free space left at its bottom. Boxes with an explicit `height_mm` keep their size.
 - `--show-points {auto,always,never}`: Print each question's points after its number, e.g. `[1.5 pt]` (`[1,5 pt]` with a decimal-comma `--lang`). `auto` (default) prints them only when the exam has open-answer questions or questions of different value; a test where every question is worth the same shows none. The printed value is the question's own `points` (after `--mc-total-points`), not rescaled, so choose points that add up to the total you announce.
+- `--pack-questions`: Reorder the questions to fill the columns of the printed pages, so the exam takes fewer pages. The heights are measured in the browser, the order is laid out again to check it, and it is kept only if it saves pages; every model gets the same order (only the options are shuffled per model). Exams with open-answer questions keep their order.
 
 ### Comprehensive Example
 

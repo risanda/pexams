@@ -1,7 +1,7 @@
 """Browser-side layout of the exam pages (run in Playwright before printing): questions split
 into page-sized containers, running header/footer on every sheet, and the measured positions of
 the open-answer boxes."""
-from typing import List
+from typing import List, Optional
 
 from pexams.schemas import PexamQuestion
 
@@ -131,6 +131,45 @@ def keep_questions_within_pages(page, fill_answer_space: bool = False) -> int:
             return pages.length;
         }""",
         [PRINT_CONTENT_HEIGHT_MM, 14, fill_answer_space, 2],
+    )
+
+
+def measure_question_layout(page) -> Optional[dict]:
+    """The questions' heights in their column and the room a column has for them, with the rule of
+    ``keep_questions_within_pages`` (for ``--pack-questions``). Call it before that function,
+    which splits the page.
+
+    Returns ``{"heights": {question id: px}, "columns": n, "column_height": px,
+    "first_column_height": px}``: a column of the first page has less room, under the custom
+    header (which spans all columns) and anything before the questions.
+    """
+    return page.evaluate(
+        """([pageHeightMm, bottomReserveMm]) => {
+            const mm = 96 / 25.4;
+            const limit = (pageHeightMm - bottomReserveMm) * mm;
+            const page = document.querySelector('.questions-page');
+            if (!page) return null;
+            const container = page.querySelector('.questions-container');
+            const style = getComputedStyle(container);
+            const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+            const outer = (el) => {
+                const s = getComputedStyle(el);
+                return el.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom);
+            };
+            const header = container.querySelector(':scope > .custom-header');
+            const offset = container.getBoundingClientRect().top - page.getBoundingClientRect().top;
+            const heights = {};
+            for (const q of container.querySelectorAll(':scope > .question-wrapper')) {
+                heights[q.dataset.questionId] = outer(q);
+            }
+            return {
+                heights,
+                columns: parseInt(style.columnCount, 10) || 1,
+                column_height: limit - padding,
+                first_column_height: limit - padding - offset - (header ? outer(header) : 0),
+            };
+        }""",
+        [PRINT_CONTENT_HEIGHT_MM, 14],
     )
 
 

@@ -9,12 +9,12 @@ from typing import List, Optional, Union
 
 from pypdf import PdfReader, PdfWriter
 
-from pexams import layout, utils
+from pexams import layout, packing, utils
 from pexams.markdown_render import absolute_markdown_images, limit_image_size as _limit_image_size, render_markdown as _render_markdown, resolve_relative_media_uris as _resolve_relative_media_uris
 from pexams.pdf_render import MATHJAX_ARITHMATEX_CONFIG, PlaywrightError, head_assets, html_to_pdf
 from pexams.print_layout import (
     PRINT_CONTENT_WIDTH_MM, PX_PER_MM_CSS, extract_open_answer_area_metadata,
-    keep_questions_within_pages, wrap_pages_with_header_footer,
+    keep_questions_within_pages, measure_question_layout, wrap_pages_with_header_footer,
 )
 from pexams.schemas import PexamExam, PexamQuestion
 from pexams.translations import LANG_STRINGS
@@ -431,6 +431,81 @@ def _exam_html(model_questions: List[PexamQuestion], model_number: int, exam_tit
 """
 
 
+def _question_pages(html: str, html_path: str, pdf_path: str, measure: bool = False):
+    """``(layout, pages)``: the number of question pages of an exam HTML laid out as it is printed,
+    and, with ``measure``, its ``measure_question_layout`` taken just before."""
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+    def lay_out(page):
+        page.emulate_media(media="print")
+        page.set_viewport_size({"width": round(PRINT_CONTENT_WIDTH_MM * PX_PER_MM_CSS), "height": 1200})
+        layout_data = measure_question_layout(page) if measure else None
+        return layout_data, keep_questions_within_pages(page)
+
+    return html_to_pdf(html_path, pdf_path, before_pdf=lay_out, prefer_css_page_size=True,
+                       margin={'top': '0', 'bottom': '0', 'left': '0', 'right': '0'})
+
+
+def _renumbered(questions: List[PexamQuestion]) -> List[PexamQuestion]:
+    """Copies numbered 1..N in their new order, keeping ``original_id``."""
+    out = deepcopy(questions)
+    for number, q in enumerate(out, 1):
+        if q.original_id is None:
+            q.original_id = q.id
+        q.id = number
+    return out
+
+
+def _pack_questions(questions: List[PexamQuestion], render_html, output_dir: str) -> List[PexamQuestion]:
+    """``questions`` reordered to fill the columns of the printed pages (``--pack-questions``).
+
+    The model is laid out once in the browser to measure every question, ``packing.pack_columns``
+    proposes an order, and it is laid out again to count its pages; with a column slightly
+    shorter if it took more pages than planned. The original order stays if no proposal takes
+    fewer pages. Options are not shuffled here and the random generators are not touched: the
+    models shuffle their options afterwards as usual, so the same seeds give the same exam (the
+    keys differ from those without the option, since the options are shuffled in the new
+    order). Only for exams without open-answer questions, whose answer block keeps its place.
+    """
+    if any(q.is_open_answer for q in questions):
+        logging.warning("--pack-questions: the exam has open-answer questions, which keep their place; "
+                        "the questions are left in their order.")
+        return questions
+    html_path = os.path.join(output_dir, "_pack_questions.html")
+    pdf_path = os.path.join(output_dir, "_pack_questions.pdf")
+    try:
+        current = _renumbered(questions)
+        layout_data, pages = _question_pages(render_html(current), html_path, pdf_path, measure=True)
+        if not layout_data or not layout_data.get("heights"):
+            return questions
+        by_number = {str(q.id): q for q in current}
+        heights = {key: value for key, value in layout_data["heights"].items() if key in by_number}
+        best = (pages, None)
+        for shrink in (1.0, 0.98, 0.95):
+            cols = packing.pack_columns(heights, layout_data["columns"], layout_data["column_height"] * shrink,
+                                        layout_data["first_column_height"] * shrink)
+            if cols is None:
+                continue
+            candidate = _renumbered([by_number[key] for col in cols for key in col])
+            _, candidate_pages = _question_pages(render_html(candidate), html_path, pdf_path)
+            logging.info(f"--pack-questions: {candidate_pages} question page(s) packed "
+                         f"(column height x{shrink}); {pages} in the original order.")
+            if candidate_pages < best[0]:
+                best = (candidate_pages, candidate)
+            if candidate_pages <= -(-len(cols) // layout_data["columns"]):
+                break
+        if best[1] is None:
+            logging.info(f"--pack-questions: no order takes fewer than {pages} page(s); the order is kept.")
+            return questions
+        logging.info(f"--pack-questions: questions reordered, {pages} -> {best[0]} question page(s).")
+        return best[1]
+    finally:
+        for path in (html_path, pdf_path):
+            if os.path.exists(path):
+                os.remove(path)
+
+
 def _render_exam_pdf(html_path: str, pdf_path: str, model_questions: List[PexamQuestion], model_number: int,
                      exam_title: str, exam_date: Optional[str], fill_answer_space: bool) -> List[dict]:
     """Print one exam model to PDF and return the measured positions of its open-answer boxes."""
@@ -494,6 +569,7 @@ def generate_exams(
     mc_total_points: Optional[float] = None,
     fill_answer_space: bool = False,
     show_points: str = "auto",
+    pack_questions: bool = False,
 ):
     """
     Generates exam PDFs from a list of questions using Playwright.
@@ -510,6 +586,9 @@ def generate_exams(
     ``always``, ``never``, or ``auto`` (default), which prints them only when the exam has
     open-answer questions or questions of different value. The printed value is the
     question's own ``points`` (after ``mc_total_points``), not rescaled to any total.
+
+    pack_questions: Reorder the questions (after ``--shuffle-questions``, if given) to fill the
+    columns of the printed pages, the same order in every model; see ``_pack_questions``.
     """
     logging.info("Starting pexams PDF generation.")
     questions_list = _load_questions(questions)
@@ -536,6 +615,13 @@ def generate_exams(
     # We work on a copy to avoid mutating the original list if it's reused
     questions_shuffled = list(questions_list)
     utils.shuffle_questions_list(questions_shuffled)
+    if pack_questions:
+        questions_shuffled = _pack_questions(
+            questions_shuffled,
+            lambda qs: _exam_html(qs, 1, exam_title, exam_course, exam_date, lang, css_content, font_size,
+                                  COLUMN_CLASSES.get(columns, ""), custom_header_html, print_points,
+                                  markdown_asset_base_dir),
+            output_dir)
 
     generated_pdfs = []
     open_answer_areas = []
