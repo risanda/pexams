@@ -19,7 +19,8 @@ OUTPUT_FORMATS = ["pexams", "rexams", "wooclap", "gift", "md", "moodle"]
 PDF_ONLY_ARGUMENTS = ["num_models", "columns", "font_size", "total_students", "keep_html", "generate_fakes",
                       "generate_references", "extra_model_templates", "custom_header", "mc_total_points",
                       "fill_answer_space", "show_points", "id_label", "id_suffix", "signature_label", "model_bubbles",
-                      "sheet_note", "no_incorrect_example", "mark_model"]
+                      "sheet_note", "no_incorrect_example", "mark_model",
+                      "pack_questions"]
 SEPARATOR_NAMES = {"semi": ";", "comma": ",", "tab": "\t", "pipe": "|"}
 
 
@@ -41,7 +42,8 @@ def add_generate_pdf_arguments(parser: argparse.ArgumentParser, defaults: Option
                   generate_fakes=0, generate_references=False, custom_header=None, mc_total_points=None,
                   fill_answer_space=False, show_points="auto", id_label=None, id_suffix=None,
                   signature_label=None, model_bubbles=False, sheet_note=None,
-                  no_incorrect_example=False, mark_model=False)
+                  no_incorrect_example=False, mark_model=False,
+                  pack_questions=False)
     parser.add_argument("--exam-title", type=str, default=d["exam_title"], help="Title of the exam (default: %(default)s).")
     parser.add_argument("--exam-course", type=str, default=d["exam_course"], help="Course name for the exam.")
     parser.add_argument("--exam-date", type=str, default=d["exam_date"], help="Date of the exam.")
@@ -95,6 +97,10 @@ def add_generate_pdf_arguments(parser: argparse.ArgumentParser, defaults: Option
                         help="The model boxes of --model-bubbles (implied), with each model's box already filled on "
                              "its own answer sheet: print each model with its sheet stapled on top, and students tear "
                              "the sheet off to hand it in.")
+    parser.add_argument("--pack-questions", action="store_true", default=d["pack_questions"],
+                        help="Reorder the questions to fill the columns of the printed pages (fewer pages), the same\n"
+                             "order in every model: measured in the browser, and kept only if it saves pages. Exams\n"
+                             "with open-answer questions keep their order.")
 
 
 def add_correct_arguments(parser: argparse.ArgumentParser, defaults: Optional[dict] = None) -> None:
@@ -341,6 +347,7 @@ def _cmd_generate(args, subparser):
             sheet_note=args.sheet_note,
             incorrect_example=not args.no_incorrect_example,
             mark_model=args.mark_model,
+            pack_questions=args.pack_questions,
         )
         return
 
