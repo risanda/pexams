@@ -8,7 +8,7 @@ import pytest
 
 from pexams import layout
 from pexams.correct_exams import PX_PER_MM, _read_model_boxes, annotate_answer_sheet
-from pexams.generate_exams import _generate_answer_sheet_html
+from pexams.generate_exams import _box_style, _generate_answer_sheet_html
 from pexams.header_reading import read_header_llm
 from pexams.schemas import PexamOption, PexamQuestion
 
@@ -151,3 +151,32 @@ def test_generate_and_correct_with_model_bubbles(tmp_path, monkeypatch):
     # reference_scan_model_1.png ... _3.png, each with its model box and the correct answers marked.
     assert [row["model_id"] for row in rows] == ["1", "2", "3"]
     assert all(float(row["score"]) == float(row["total_points"]) == 8 for row in rows)
+
+
+def test_mark_model_fills_the_box_of_each_model():
+    sheets = {model: _generate_answer_sheet_html(_questions(), model, "T", None, None, lang="es", model_choices=4,
+                                                 mark_model=True) for model in (1, 3)}
+    assert sheets[1] != sheets[3]
+    data = layout.get_answer_sheet_layout(_questions(), model_choices=4)
+    for model, sheet in sheets.items():
+        assert sheet.count('class="option-box marked"') == 1
+        assert f'class="option-box marked" style="{_box_style(data.model_boxes[model])}"' in sheet
+
+
+def test_the_printed_mark_is_read_as_the_model(tmp_path):
+    """--mark-model: each model's sheet, as printed, already reads as its model."""
+    pytest.importorskip("pdf2image")
+    from pexams import generate_exams
+    from pexams.simulated_scans import _warped_answer_sheet
+
+    questions = _questions(8)
+    exam_dir = tmp_path / "exam"
+    generate_exams.generate_exams(questions, str(exam_dir), num_models=3, exam_title="Examen parcial",
+                                  exam_date="2026-11-27", lang="en", mark_model=True)
+    assert layout.read_model_choices(str(exam_dir)) == 3  # implies --model-bubbles
+    data = layout.get_answer_sheet_layout(questions, model_choices=3)
+    for model in (1, 2, 3):
+        sheet = _warped_answer_sheet(str(exam_dir / f"exam_model_{model}.pdf"), "test")
+        if sheet is None:
+            pytest.skip("poppler is needed to render the answer sheet")
+        assert _read_model_boxes(sheet, data, None, PX_PER_MM) == str(model)
