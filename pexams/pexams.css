@@ -177,6 +177,13 @@ h2 { font-size: 12pt; }
     border-radius: 2px;
 }
 
+/* The model box filled in advance (--mark-model) */
+.option-box.marked {
+    background-color: black;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
 /* --- FIDUCIAL MARKERS --- */
 .fiducial {
     position: absolute;
